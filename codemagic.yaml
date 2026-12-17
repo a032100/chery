@@ -1,0 +1,50 @@
+# Codemagic 云编译配置
+# 目标：编译出「未签名 IPA」，供 TrollStore 安装（TrollStore 会自行假签名，无需苹果开发者证书）
+workflows:
+  build-unsigned-ipa:
+    name: 编译车控助手（未签名 IPA / iOS 15）
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        APP_NAME: CheryRemote
+    scripts:
+      - name: 安装 XcodeGen
+        script: |
+          brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        script: |
+          xcodegen generate --spec project.yml
+
+      - name: 解析 Swift Package 依赖
+        script: |
+          xcodebuild -resolvePackageDependencies \
+            -project CheryRemote.xcodeproj \
+            -scheme CheryRemote
+
+      - name: 编译（不签名）
+        script: |
+          xcodebuild clean build \
+            -project CheryRemote.xcodeproj \
+            -scheme CheryRemote \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ONLY_ACTIVE_ARCH=NO
+
+      - name: 打包成 IPA
+        script: |
+          APP="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'CheryRemote.app' -type d)"
+          echo "找到 app: $APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry CheryRemote.ipa Payload
+          ls -lh CheryRemote.ipa
+
+    artifacts:
+      - CheryRemote.ipa

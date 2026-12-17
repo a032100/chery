@@ -1,0 +1,40 @@
+name: CheryRemote
+
+options:
+  bundleIdPrefix: com.cheryremote
+  deploymentTarget:
+    iOS: "15.0"
+  generateEmptyDirectories: true
+
+packages:
+  CheryVehicleSDK:
+    path: LocalPackages/CheryVehicleSDK
+
+settings:
+  MARKETING_VERSION: "1.0"
+  CURRENT_PROJECT_VERSION: "1"
+  SWIFT_VERSION: "5.9"
+  IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+
+targets:
+  CheryRemote:
+    type: application
+    platform: iOS
+    sources:
+      - path: CheryRemote
+    dependencies:
+      - package: CheryVehicleSDK
+        product: CheryVehicleSDK
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.cheryremote.app
+      INFOPLIST_FILE: CheryRemote/Info.plist
+      CODE_SIGN_STYLE: Manual
+      CODE_SIGN_IDENTITY: ""
+      PROVISIONING_PROFILE_SPECIFIER: ""
+      SWIFT_VERSION: "5.9"
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+      TARGETED_DEVICE_FAMILY: "1,2"
+      SUPPORTED_PLATFORMS: iphoneos iphonesimulator
+      LD_RUNPATH_SEARCH_PATHS:
+        - "$(inherited)"
+        - "@executable_path/Frameworks"
