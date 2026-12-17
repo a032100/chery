@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14         # GitHub 免费提供的 macOS 云电脑（Intel）
+    runs-on: macos-latest         # GitHub 免费提供的 macOS 云电脑（Intel）
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
