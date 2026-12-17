@@ -9,6 +9,13 @@ func describe(_ error: Error) -> String {
     case let e as STSPError: return "服务错误 \(e.code)：\(e.serverMessage)"
     case let e as DTSPParameterError: return e.localizedDescription
     case let e as DTSPWakeupError: return e.localizedDescription
+    case let e as SliderVerificationError:
+        switch e {
+        case .invalidInput: return "滑块验证参数无效"
+        case .invalidState: return "滑块验证状态错误，请重试"
+        case .untrustedSource: return "滑块验证来源不受信任"
+        case .failed: return "滑块验证未通过，请重试"
+        }
     case let e as ZhiyunError:
         switch e {
         case .service(let code, let msg): return "服务错误 \(code)：\(msg)"

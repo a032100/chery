@@ -56,6 +56,13 @@ final class VehicleStore: ObservableObject {
     @Published var stateText = "尚未读取车况"
     @Published var qqImageBase64 = ""
 
+    // 奇瑞滑块验证
+    @Published var showSlider = false
+    @Published var sliderHTML = ""
+    @Published var sliderSourceURL: URL?
+    @Published var sliderBootstrap = ""
+    private var sliderSession: SliderSession?
+
     private let deviceID = UUID().uuidString.replacingOccurrences(of: "-", with: "")
     private var chery: CheryClient?
     private var zhiyun: ZhiyunClient?
@@ -80,6 +87,51 @@ final class VehicleStore: ObservableObject {
         return a
     }
 
+    // MARK: 奇瑞滑块验证
+    private func prepareCherySlider() throws {
+        guard phone.range(of: "^[0-9]{11}$", options: .regularExpression) != nil else {
+            throw CheryError.invalidInput
+        }
+        let session = try SliderSession(phone: phone)
+        // 用 SDK 自带的轻量验证页，通过本地 URL 承载（SDK 允许 localhost）
+        let source = URL(string: "http://127.0.0.1:49152/chery_slider.html")!
+        let d = try session.prepareLightweight(sourceURL: source)
+        sliderSession = session
+        sliderHTML = d["html"].text
+        sliderBootstrap = d["bootstrap_script"].text
+        sliderSourceURL = source
+        showSlider = true
+    }
+
+    /// WebView 回传 spBridge 消息时调用
+    func handleSliderMessage(_ message: String) async {
+        guard let s = sliderSession, let source = sliderSourceURL else { return }
+        do {
+            let result = try s.acceptMessage(message, sourceURL: source)
+            if result == "cancelled" {
+                showSlider = false
+                sliderSession = nil
+                status = "已取消滑块验证"
+                return
+            }
+            guard result == "verified" else { return }
+            // 滑块通过，取出票据发送短信
+            let proof = try s.consume(phone: phone)
+            let c = try ensureChery()
+            _ = try await c.sendSMSCode(phone: phone, slideVerifyParam: proof)
+            showSlider = false
+            sliderSession = nil
+            status = "短信验证码已发送，请填写后点登录"
+        } catch {
+            status = "滑块/短信失败：" + describe(error)
+        }
+    }
+
+    func cancelSlider() {
+        showSlider = false
+        sliderSession = nil
+    }
+
     // MARK: 获取验证码
     func requestCode() async {
         guard !phone.isEmpty else { status = "请输入手机号"; return }
@@ -88,8 +140,10 @@ final class VehicleStore: ObservableObject {
         do {
             switch brand {
             case .chery:
-                let c = try ensureChery()
-                try await c.sendSMSCode(phone: phone)
+                // 奇瑞短信必须先过腾讯滑块验证，弹出验证页
+                try prepareCherySlider()
+                status = "请在弹出的窗口完成滑块验证"
+                return
             case .zhiyun:
                 let z = zhiyun ?? ZhiyunClient(); zhiyun = z
                 try await z.sendLoginCode(phone: phone)

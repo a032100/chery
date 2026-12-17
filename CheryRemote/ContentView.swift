@@ -16,6 +16,10 @@ struct ContentView: View {
             .navigationTitle("车控助手")
             .navigationBarItems(trailing: store.loggedIn ? Button("退出") { store.logout() } : nil)
         }
+        .sheet(isPresented: $store.showSlider) {
+            SliderSheetView()
+                .environmentObject(store)
+        }
     }
 
     // MARK: - 登录区
@@ -164,5 +168,31 @@ struct ContentView: View {
                 .frame(height: 240)
             }
         }
+    }
+}
+
+// MARK: - 奇瑞滑块验证弹层
+struct SliderSheetView: View {
+    @EnvironmentObject var store: VehicleStore
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                if let url = store.sliderSourceURL {
+                    SliderWebView(
+                        html: store.sliderHTML,
+                        sourceURL: url,
+                        bootstrap: store.sliderBootstrap
+                    ) { message in
+                        Task { await store.handleSliderMessage(message) }
+                    }
+                }
+            }
+            .navigationTitle("安全验证")
+            .navigationBarItems(leading: Button("取消") {
+                store.cancelSlider()
+            })
+        }
+        .navigationViewStyle(.stack)
     }
 }
