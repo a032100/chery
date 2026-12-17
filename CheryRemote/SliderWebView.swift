@@ -53,8 +53,8 @@ struct SliderWebView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
-        let onMessage: (String, URL) -> Void
-        init(onMessage: @escaping (String, URL) -> Void) { self.onMessage = onMessage }
+        let onMessage: (String) -> Void
+        init(onMessage: @escaping (String) -> Void) { self.onMessage = onMessage }
 
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let s = message.body as? String else { return }
