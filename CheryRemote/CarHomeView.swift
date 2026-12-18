@@ -1,0 +1,278 @@
+import SwiftUI
+
+// MARK: - 整车首页
+struct CarHomeView: View {
+    @EnvironmentObject var store: VehicleStore
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
+    @State private var subTab = 0
+    @State private var showToast = false
+
+    var body: some View {
+        ZStack {
+            p.homeBg.ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // 顶部车名 + 状态
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text("瑞虎 9").font(.system(size: 19, weight: .heavy))
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 14)).foregroundColor(.blue)
+                            }
+                            HStack(spacing: 5) {
+                                Circle().fill(Color.green).frame(width: 6, height: 6)
+                                Text("已锁车 · 22°C · 演示").font(.system(size: 10)).foregroundColor(p.textSecondary)
+                            }
+                        }
+                        Spacer()
+                        HStack(spacing: 16) {
+                            Button { } label: { Image(systemName: "gearshape").font(.system(size: 17)) }
+                            Button { Task { await store.loadState(); flashToast() } } label: {
+                                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 17))
+                            }
+                        }
+                        .foregroundColor(p.text)
+                    }
+                    .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 10)
+
+                    VStack(spacing: 0) {
+                        HeroCarCard(height: 172)
+                        DataBar()
+                        TipBar(compact: p.isDark)
+                            .padding(.top, 10)
+
+                        // 控车 / 能源 / 状态
+                        HStack(spacing: 0) {
+                            subTabButton(0, icon: "rectangle.grid.2x2.fill", title: "控车")
+                            subTabButton(1, icon: "bolt.fill", title: "能源")
+                            subTabButton(2, icon: "chart.bar.fill", title: "状态")
+                        }
+                        .padding(3)
+                        .background(scheme == .dark ? Color(hex: "182334") : Color(hex: "eef1f6"))
+                        .cornerRadius(13)
+                        .padding(.top, 11)
+
+                        switch subTab {
+                        case 1: EnergyPage().padding(.top, 12)
+                        case 2: StatusPage().padding(.top, 12)
+                        default: ControlGrid(onCommand: runCmd, flash: flashToast).padding(.top, 12)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.bottom, 100)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if showToast {
+                Text(store.status)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.black.opacity(0.78))
+                    .cornerRadius(12)
+                    .padding(.bottom, 96)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func subTabButton(_ idx: Int, icon: String, title: String) -> some View {
+        Button {
+            withAnimation { subTab = idx }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 13))
+                Text(title).font(.system(size: 12, weight: .semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(subTab == idx ? (scheme == .dark ? Color(hex: "26364e") : .white) : Color.clear)
+            .foregroundColor(subTab == idx ? p.accent : p.textSecondary)
+            .cornerRadius(10)
+            .shadow(color: subTab == idx ? Color.black.opacity(0.08) : .clear, radius: 4, x: 0, y: 2)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func flashToast() {
+        showToast = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { showToast = false }
+    }
+
+    private func runCmd(_ cmd: VehicleCommand) {
+        Task { await store.perform(cmd); flashToast() }
+    }
+}
+
+// MARK: - 控车功能网格
+struct ControlGrid: View {
+    let onCommand: (VehicleCommand) -> Void
+    let flash: () -> Void
+
+    private struct Item: Identifiable {
+        let id = UUID()
+        let icon: String, tone: String, name: String, sub: String, cmd: VehicleCommand?, on: Bool
+    }
+    private let items: [Item] = [
+        .init(icon: "lock.open.fill", tone: "green", name: "远程解锁", sub: "已解锁", cmd: .unlock, on: true),
+        .init(icon: "power.circle.fill", tone: "blue", name: "远程启动", sub: "远程预热/电", cmd: .start, on: false),
+        .init(icon: "snowflake", tone: "cyan", name: "空调调温", sub: "22°C", cmd: .airOn, on: false),
+        .init(icon: "wind", tone: "cyan", name: "车窗通风", sub: "", cmd: .windowOpen, on: false),
+        .init(icon: "rectangle.on.rectangle", tone: "purple", name: "一键关窗", sub: "", cmd: .windowClose, on: false),
+        .init(icon: "speaker.wave.2.fill", tone: "orange", name: "闪灯鸣笛", sub: "", cmd: .findCar, on: false),
+        .init(icon: "arrow.up.circle.fill", tone: "orange", name: "打开尾门", sub: "", cmd: .tailgate, on: false),
+        .init(icon: "location.fill", tone: "blue", name: "车辆定位", sub: "", cmd: .findCar, on: false),
+        .init(icon: "power", tone: "red", name: "远程熄火", sub: "", cmd: .stop, on: false),
+    ]
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+            ForEach(items) { item in
+                FunctionCell(icon: item.icon, tone: item.tone, name: item.name, sub: item.sub, on: item.on) {
+                    if let cmd = item.cmd { onCommand(cmd) }
+                    flash()
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 能源页
+struct EnergyPage: View {
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                bigCard(title: "⛽ 剩余油量", tag: "充足", value: "76", unit: "/100", progress: 0.76, barColor: .green)
+                bigCard(title: "预计续航", tag: "油量 76%", value: "528", unit: "km", progress: 0.70, barColor: .blue)
+            }
+            HStack(spacing: 0) {
+                mini(k: "平均油耗", v: "7.2 L")
+                sep
+                mini(k: "车内温度", v: "22°C")
+                sep
+                mini(k: "动力状态", v: "已熄火")
+            }
+            .background(p.card)
+            .cornerRadius(14)
+            .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
+            .padding(.top, 11)
+        }
+    }
+
+    private func bigCard(title: String, tag: String, value: String, unit: String, progress: CGFloat, barColor: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(title).font(.system(size: 11, weight: .bold))
+                Spacer()
+                Text(tag).font(.system(size: 9)).foregroundColor(p.green)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value).font(.system(size: 32, weight: .heavy)).padding(.top, 9)
+                Text(unit).font(.system(size: 12, weight: .semibold)).foregroundColor(p.textSecondary)
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 3).fill(scheme == .dark ? Color(hex: "2b3a50") : Color(hex: "eef2ef"))
+                    RoundedRectangle(cornerRadius: 3).fill(barColor)
+                        .frame(width: g.size.width * progress)
+                }
+            }
+            .frame(height: 6).padding(.top, 10)
+            Text(barColor == .green ? "满油估算 695 km" : "总里程 12860 km")
+                .font(.system(size: 9)).foregroundColor(p.textSecondary).padding(.top, 5)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .background(p.card)
+        .cornerRadius(16)
+        .shadow(color: p.cardShadow, radius: 8, x: 0, y: 4)
+    }
+
+    private func mini(k: String, v: String) -> some View {
+        VStack(spacing: 4) {
+            Text(k).font(.system(size: 9)).foregroundColor(p.textSecondary)
+            Text(v).font(.system(size: 15, weight: .heavy))
+        }.frame(maxWidth: .infinity).padding(.vertical, 13)
+    }
+    private var sep: some View { Rectangle().fill(p.divider).frame(width: 1, height: 30) }
+}
+
+// MARK: - 状态页
+struct StatusPage: View {
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // 爱车体检
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().stroke(scheme == .dark ? Color(hex: "224534") : Color(hex: "e6f5ec"), lineWidth: 5)
+                    Circle().trim(from: 0, to: 0.78)
+                        .stroke(p.green, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text("100").font(.system(size: 9, weight: .heavy)).foregroundColor(p.green)
+                }.frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("爱车体检 · 状态极佳").font(.system(size: 12, weight: .bold))
+                    Text("四轮高度4项安全与健康评分").font(.system(size: 9)).foregroundColor(p.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(p.textSecondary)
+            }
+            .padding(11).background(p.card).cornerRadius(14)
+            .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
+
+            // 四轮胎压
+            HStack(spacing: 0) {
+                tyre("左前", "2.5", "24°C")
+                tyre("右前", "2.5", "25°C")
+                tyre("左后", "2.4", "23°C")
+                tyre("右后", "2.5", "24°C")
+            }
+            .background(p.card).cornerRadius(14)
+            .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
+            .padding(.top, 11)
+
+            statusRow(icon: "lock.fill", tone: "green", title: "车门与锁止", sub: "全车已闭锁", tag: "正常")
+            statusRow(icon: "rectangle.on.rectangle", tone: "blue", title: "车窗与天窗", sub: "已关闭", tag: "已关")
+        }
+    }
+
+    private func tyre(_ pos: String, _ val: String, _ temp: String) -> some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 3) {
+                Circle().fill(Color.green).frame(width: 5, height: 5)
+                Text(pos).font(.system(size: 9)).foregroundColor(p.textSecondary)
+            }
+            Text(val).font(.system(size: 17, weight: .heavy))
+            Text(temp).font(.system(size: 8)).foregroundColor(p.textSecondary)
+        }.frame(maxWidth: .infinity).padding(.vertical, 12)
+    }
+
+    private func statusRow(icon: String, tone: String, title: String, sub: String, tag: String) -> some View {
+        HStack(spacing: 10) {
+            let t = p.tone(tone)
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                .foregroundColor(t.1).frame(width: 34, height: 34).background(t.0).cornerRadius(10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 12, weight: .bold))
+                Text(sub).font(.system(size: 9)).foregroundColor(p.textSecondary)
+            }
+            Spacer()
+            Text(tag).font(.system(size: 10, weight: .semibold)).foregroundColor(p.green)
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(scheme == .dark ? Color(hex: "173a2b") : Color(hex: "e9f8ef"))
+                .cornerRadius(12)
+        }
+        .padding(12).background(p.card).cornerRadius(14)
+        .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
+        .padding(.top, 11)
+    }
+}

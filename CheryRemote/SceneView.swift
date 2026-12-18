@@ -1,0 +1,239 @@
+import SwiftUI
+
+// MARK: - 场景页
+struct ScenePageView: View {
+    @EnvironmentObject var store: VehicleStore
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
+    @State private var showToast = false
+
+    var body: some View {
+        ZStack {
+            p.sceneBg.ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("场景").font(.system(size: 22, weight: .heavy))
+                            Text("🚗 瑞虎 9").font(.system(size: 10)).foregroundColor(Color(hex: "a08a6e"))
+                        }
+                        Spacer()
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                            Text("新建")
+                        }
+                        .font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(LinearGradient(colors: [Color(hex: "5b9bff"), Color(hex: "3f7bf0")], startPoint: .leading, endPoint: .trailing))
+                        .cornerRadius(16)
+                    }
+                    .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
+
+                    VStack(spacing: 11) {
+                        sceneCard(icon: "flame.fill", bg: Color(hex: "fff1e0"), fg: Color(hex: "ef8b2c"),
+                                  title: "冬季暖车", sub: "启动发动机 → 空调 26°\n座椅加热 → 前挡除霜",
+                                  cmds: [.start, .airOn])
+                        sceneCard(icon: "snowflake", bg: Color(hex: "e4f6fb"), fg: Color(hex: "1aa7b5"),
+                                  title: "夏季降温", sub: "车窗通风 → 空调 18° → 座椅通风",
+                                  cmds: [.windowOpen, .airOn])
+                        sceneCard(icon: "lock.fill", bg: Color(hex: "e4f8ed"), fg: Color(hex: "1fa85c"),
+                                  title: "离车上锁", sub: "关车窗 → 锁车",
+                                  cmds: [.windowClose, .lock])
+
+                        // 天气建议
+                        HStack(spacing: 11) {
+                            Image(systemName: "thermometer.sun")
+                                .font(.system(size: 18)).foregroundColor(Color(hex: "3f7bf0"))
+                                .frame(width: 40, height: 40).background(Color(hex: "d7e6ff")).cornerRadius(12)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("天气建议 5°C · 低温")
+                                    .font(.system(size: 9, weight: .semibold)).foregroundColor(Color(hex: "3f7bf0"))
+                                    .padding(.horizontal, 6).padding(.vertical, 2).background(Color(hex: "d7e6ff")).cornerRadius(8)
+                                Text("气温偏低，提前暖车除霜").font(.system(size: 12, weight: .bold))
+                                Text("一键执行：远程启动 → 开启空调 → 前挡除霜")
+                                    .font(.system(size: 9)).foregroundColor(p.textSecondary).lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
+                            Button { runScene([.start, .airOn]) } label: {
+                                Text("提前暖车").font(.system(size: 10, weight: .semibold)).foregroundColor(.white)
+                                    .padding(.horizontal, 11).padding(.vertical, 8).background(Color(hex: "3f7bf0")).cornerRadius(14)
+                            }.buttonStyle(.plain)
+                        }
+                        .padding(14)
+                        .background(LinearGradient(colors: scheme == .dark ? [Color(hex: "1c3050"), Color(hex: "21385c")] : [Color(hex: "e8f1ff"), Color(hex: "f0f5ff")], startPoint: .leading, endPoint: .trailing))
+                        .cornerRadius(16)
+
+                        listRow(icon: "book.fill", bg: Color(hex: "fff1de"), fg: Color(hex: "e08b2c"), title: "行程记录")
+                        listRow(icon: "mappin", bg: Color(hex: "e8f0ff"), fg: Color(hex: "3f7bf0"), title: "记录当前停车位置")
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.bottom, 100)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if showToast {
+                Text(store.status).font(.system(size: 12, weight: .medium)).foregroundColor(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10).background(Color.black.opacity(0.78))
+                    .cornerRadius(12).padding(.bottom, 96).transition(.opacity)
+            }
+        }
+    }
+
+    private func sceneCard(icon: String, bg: Color, fg: Color, title: String, sub: String, cmds: [VehicleCommand]) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: icon).font(.system(size: 19, weight: .semibold))
+                .foregroundColor(fg).frame(width: 40, height: 40).background(bg).cornerRadius(12)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13, weight: .bold))
+                Text(sub).font(.system(size: 9)).foregroundColor(p.textSecondary).lineSpacing(2)
+            }
+            Spacer(minLength: 0)
+            Button { runScene(cmds) } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "play.fill").font(.system(size: 10))
+                    Text("执行")
+                }
+                .font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "3f7bf0"))
+                .padding(.horizontal, 11).padding(.vertical, 7).background(Color(hex: "eaf1ff")).cornerRadius(14)
+            }.buttonStyle(.plain)
+        }
+        .padding(14).background(scheme == .dark ? Color(hex: "241d16") : .white).cornerRadius(16)
+        .shadow(color: Color.black.opacity(scheme == .dark ? 0.2 : 0.05), radius: 8, x: 0, y: 4)
+    }
+
+    private func listRow(icon: String, bg: Color, fg: Color, title: String) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+                .foregroundColor(fg).frame(width: 34, height: 34).background(bg).cornerRadius(10)
+            Text(title).font(.system(size: 12, weight: .semibold))
+            Spacer()
+            Image(systemName: "chevron.right").foregroundColor(Color(hex: "c3bcb2"))
+        }
+        .padding(14).background(scheme == .dark ? Color(hex: "241d16") : .white).cornerRadius(14)
+        .shadow(color: Color.black.opacity(scheme == .dark ? 0.2 : 0.04), radius: 6, x: 0, y: 3)
+    }
+
+    private func runScene(_ cmds: [VehicleCommand]) {
+        Task {
+            for cmd in cmds { await store.perform(cmd) }
+            showToast = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { showToast = false }
+        }
+    }
+}
+
+// MARK: - 我的页（含主题切换）
+struct MineView: View {
+    @EnvironmentObject var store: VehicleStore
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
+    @AppStorage("themePreference") private var theme: ThemePreference = .system
+    @State private var showLogoutConfirm = false
+
+    var body: some View {
+        ZStack {
+            p.homeBg.ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    // 用户信息
+                    HStack(spacing: 14) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 54)).foregroundColor(p.accent)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("车控助手").font(.system(size: 18, weight: .heavy))
+                            Text(maskPhone(store.phone)).font(.system(size: 12)).foregroundColor(p.textSecondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(16).background(p.card).cornerRadius(16)
+                    .shadow(color: p.cardShadow, radius: 8, x: 0, y: 4)
+
+                    // 外观设置
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "paintbrush.fill").foregroundColor(p.accent)
+                            Text("外观主题").font(.system(size: 14, weight: .bold))
+                        }
+                        HStack(spacing: 0) {
+                            ForEach(ThemePreference.allCases) { t in
+                                Button {
+                                    withAnimation { theme = t }
+                                } label: {
+                                    VStack(spacing: 5) {
+                                        Image(systemName: icon(for: t))
+                                            .font(.system(size: 20))
+                                        Text(t.rawValue).font(.system(size: 11, weight: .semibold))
+                                    }
+                                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                                    .foregroundColor(theme == t ? .white : p.textSecondary)
+                                    .background(theme == t ? p.accent : Color.clear)
+                                    .cornerRadius(12)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                        .padding(4)
+                        .background(scheme == .dark ? Color(hex: "182334") : Color(hex: "eef1f6"))
+                        .cornerRadius(14)
+                        Text("选择「跟随系统」将自动适配系统的深色模式。")
+                            .font(.system(size: 10)).foregroundColor(p.textSecondary)
+                    }
+                    .padding(16).background(p.card).cornerRadius(16)
+                    .shadow(color: p.cardShadow, radius: 8, x: 0, y: 4)
+
+                    // 车辆信息 / 功能
+                    VStack(spacing: 0) {
+                        mineRow(icon: "info.circle.fill", tone: "blue", title: "当前车辆", value: store.vehicleRows.first?.label ?? "未选择")
+                        Divider().background(p.divider)
+                        mineRow(icon: "doc.text.fill", tone: "purple", title: "车况原始数据", value: "")
+                        Divider().background(p.divider)
+                        mineRow(icon: "arrow.triangle.2.circlepath", tone: "cyan", title: "刷新车辆与车况", value: "")
+                    }
+                    .background(p.card).cornerRadius(16)
+                    .shadow(color: p.cardShadow, radius: 8, x: 0, y: 4)
+
+                    // 关于
+                    Text("本应用调用开源 chery-cloud-sdk，为非官方协议，功能未经实车验证。请仅在你自己的车辆上使用，注意账号安全。")
+                        .font(.system(size: 10)).foregroundColor(p.textSecondary)
+                        .padding(.horizontal, 6)
+
+                    Button {
+                        showLogoutConfirm = true
+                    } label: {
+                        Text("退出登录").font(.system(size: 14, weight: .semibold)).foregroundColor(.red)
+                            .frame(maxWidth: .infinity).padding(.vertical, 14)
+                            .background(p.card).cornerRadius(14)
+                    }
+                    .alert("确认退出", isPresented: $showLogoutConfirm) {
+                        Button("取消", role: .cancel) { }
+                        Button("退出", role: .destructive) { store.logout() }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 100)
+            }
+        }
+    }
+
+    private func icon(for t: ThemePreference) -> String {
+        switch t { case .system: return "gearshape.2.fill"; case .light: return "sun.max.fill"; case .dark: return "moon.fill" }
+    }
+    private func maskPhone(_ s: String) -> String {
+        guard s.count == 11 else { return s }
+        return String(s.prefix(3)) + "****" + String(s.suffix(4))
+    }
+    private func mineRow(icon: String, tone: String, title: String, value: String) -> some View {
+        HStack(spacing: 11) {
+            let t = p.tone(tone)
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+                .foregroundColor(t.1).frame(width: 34, height: 34).background(t.0).cornerRadius(10)
+            Text(title).font(.system(size: 13, weight: .semibold))
+            Spacer()
+            if !value.isEmpty { Text(value).font(.system(size: 11)).foregroundColor(p.textSecondary).lineLimit(1) }
+            Image(systemName: "chevron.right").font(.system(size: 12)).foregroundColor(p.textSecondary)
+        }
+        .padding(14).contentShape(Rectangle())
+        .onTapGesture {
+            if title == "刷新车辆与车况" { Task { await store.loadVehicles(); await store.loadState() } }
+        }
+    }
+}
