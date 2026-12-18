@@ -66,14 +66,10 @@ struct SliderSheetView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                if let session = store.sliderSession {
-                    SliderCaptchaView(presentation: .official, session: session) { result in
-                        switch result {
-                        case .success(let verified):
-                            Task { await store.completeSlider(verified) }
-                        case .failure(let error):
-                            store.failSlider(error)
-                        }
+                if let session = store.sliderSession,
+                   let officialURL = URL(string: session.descriptor()["url"].text) {
+                    SliderWebView(url: officialURL) { message in
+                        Task { await store.handleOfficialSliderMessage(message) }
                     }
                 }
             }

@@ -125,6 +125,23 @@ final class VehicleStore: ObservableObject {
         status = "安全验证失败：" + describeSMS(error)
     }
 
+    /// 官方验证页回传消息：校验票据；通过后立即发短信
+    func handleOfficialSliderMessage(_ message: String) async {
+        guard let s = sliderSession,
+              let url = URL(string: s.descriptor()["url"].text) else { return }
+        do {
+            let result = try s.acceptMessage(message, sourceURL: url)
+            if result == "verified" {
+                await completeSlider(s)
+            } else if result == "cancelled" {
+                cancelSlider()
+                status = "已取消安全验证"
+            }
+        } catch {
+            failSlider(error)
+        }
+    }
+
     /// WebView 回传 spBridge 消息时调用
     func handleSliderMessage(_ message: String) async {
         guard let s = sliderSession, let source = sliderSourceURL else { return }
