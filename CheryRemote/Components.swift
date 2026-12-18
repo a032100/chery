@@ -68,23 +68,31 @@ struct HeroCarCard: View {
 
 // MARK: - 数据条（油量 / 续航 / 里程 / 状态）
 struct DataBar: View {
+    @EnvironmentObject var store: VehicleStore
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
 
+    private func fmt(_ v: Double?, digits: Int = 0) -> String {
+        guard let v = v else { return "—" }
+        return digits == 0 ? "\(Int(v.rounded()))" : String(format: "%.\(digits)f", v)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            cell(num: "76", unit: "%", label: "油量 %")
+            cell(num: fmt(store.realFuel), unit: store.realFuel == nil ? "" : "%", label: "油量/电量 %")
             sep
-            cell(num: "528", unit: "", label: "续航 km")
+            cell(num: fmt(store.realRange), unit: "", label: "续航 km")
             sep
-            cell(num: "12860", unit: "", label: "里程 km")
+            cell(num: fmt(store.realOdometer), unit: "", label: "里程 km")
             sep
             VStack(spacing: 4) {
                 HStack(spacing: 4) {
-                    Circle().fill(Color.green).frame(width: 6, height: 6)
-                    Text("已锁车").font(.system(size: 13, weight: .bold)).foregroundColor(p.green)
+                    Circle().fill(store.hasState ? Color.green : Color.orange).frame(width: 6, height: 6)
+                    Text(store.hasState ? "已读取" : "未读取")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(store.hasState ? p.green : .orange)
                 }
-                Text("车辆状态").font(.system(size: 10)).foregroundColor(p.textSecondary)
+                Text("车况数据").font(.system(size: 10)).foregroundColor(p.textSecondary)
             }
             .frame(maxWidth: .infinity)
         }

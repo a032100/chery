@@ -61,6 +61,47 @@ func vehicleLabel(_ car: JSON) -> String {
     return v.isEmpty ? name : "\(name) · \(v)"
 }
 
+// 从 SDK 的 JSON 里按多个候选键取数字（支持 number / string，过滤哨兵值）
+func pickNum(_ state: JSON, keys: [String]) -> Double? {
+    for key in keys {
+        let v = state[key]
+        let num: Double?
+        switch v {
+        case .number(let n): num = n
+        case .string(let s):
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard t.range(of: #"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$#, options: .regularExpression) != nil else { continue }
+            num = Double(t)
+        default: continue
+        }
+        if let n = num, n.isFinite, n >= 0, ![65535, 4294967295, 281474976710655].contains(n) {
+            return n
+        }
+    }
+    return nil
+}
+
+// 车况：油量/电量百分比、续航、总里程（不同平台字段不同，多候选兜底）
+func fuelPercent(_ state: JSON) -> Double? {
+    if let v = pickNum(state, keys: ["fuelLevel", "oilSurplus", "fuelPercent", "fuel_percent", "oilPercent", "gasLevel"]) { return v }
+    return pickNum(state, keys: ["electricitySurplus", "soc", "batteryPercent"])
+}
+func batteryPercent(_ state: JSON) -> Double? {
+    pickNum(state, keys: ["electricitySurplus", "soc", "batteryPercent", "electricityLeft"])
+}
+func rangeKm(_ state: JSON) -> Double? {
+    pickNum(state, keys: ["mileageSurplus", "electricitymileage", "electricEnduranceMileage", "enduranceMileage", "remainingRange", "range", "drivingRange"])
+}
+func odometerKm(_ state: JSON) -> Double? {
+    pickNum(state, keys: ["mileage", "odometer", "drivMileage", "totalMileage", "mileageTotal", "accumulatedMileage"])
+}
+
+// 胎压：部分平台返回 250 表示 2.5bar，归一到 bar
+func tyreBar(_ state: JSON, keys: [String]) -> Double? {
+    guard let v = pickNum(state, keys: keys) else { return nil }
+    return v > 10 ? v / 100 : v
+}
+
 // 把 SDK 的 JSON 转成可读字符串
 func pretty(_ value: JSON) -> String {
     func toAny(_ j: JSON) -> Any {

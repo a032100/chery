@@ -18,13 +18,15 @@ struct CarHomeView: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
-                                Text("瑞虎 9").font(.system(size: 19, weight: .heavy))
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 14)).foregroundColor(.blue)
+                                Text(store.vehicleRows.first?.label ?? "我的爱车")
+                                    .font(.system(size: 19, weight: .heavy))
+                                    .lineLimit(1)
                             }
                             HStack(spacing: 5) {
-                                Circle().fill(Color.green).frame(width: 6, height: 6)
-                                Text("已锁车 · 22°C · 演示").font(.system(size: 10)).foregroundColor(p.textSecondary)
+                                Circle().fill(store.hasState ? Color.green : Color.orange).frame(width: 6, height: 6)
+                                Text(store.hasState ? "车况已连接" : (store.stateError.isEmpty ? "正在读取车况…" : "车况读取失败，点右侧刷新"))
+                                    .font(.system(size: 10)).foregroundColor(p.textSecondary)
+                                    .lineLimit(1)
                             }
                         }
                         Spacer()
@@ -66,6 +68,11 @@ struct CarHomeView: View {
                     .padding(.horizontal, 16)
                 }
                 .padding(.bottom, 100)
+            }
+        }
+        .onAppear {
+            if !store.hasState && store.stateError.isEmpty && store.loggedIn {
+                Task { await store.loadState() }
             }
         }
         .overlay(alignment: .bottom) {
@@ -145,21 +152,33 @@ struct ControlGrid: View {
 
 // MARK: - 能源页
 struct EnergyPage: View {
+    @EnvironmentObject var store: VehicleStore
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
 
+    private func fmt(_ v: Double?) -> String { guard let v = v else { return "—" }; return "\(Int(v.rounded()))" }
+
     var body: some View {
         VStack(spacing: 0) {
+            if !store.hasState && !store.stateError.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                    Text("车况读取失败：\(store.stateError)").font(.system(size: 11)).foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10).background(Color.orange.opacity(0.12)).cornerRadius(10)
+                .padding(.bottom, 10)
+            }
             HStack(spacing: 10) {
-                bigCard(title: "⛽ 剩余油量", tag: "充足", value: "76", unit: "/100", progress: 0.76, barColor: .green)
-                bigCard(title: "预计续航", tag: "油量 76%", value: "528", unit: "km", progress: 0.70, barColor: .blue)
+                bigCard(title: "⛽ 剩余油量/电量", tag: store.hasState ? "实时" : "未读取", value: fmt(store.realFuel ?? store.realBattery), unit: "/100", progress: CGFloat((store.realFuel ?? store.realBattery ?? 0) / 100), barColor: .green)
+                bigCard(title: "预计续航", tag: store.hasState ? "实时" : "未读取", value: fmt(store.realRange), unit: "km", progress: CGFloat(min((store.realRange ?? 0) / 700, 1)), barColor: .blue)
             }
             HStack(spacing: 0) {
-                mini(k: "平均油耗", v: "7.2 L")
+                mini(k: "动力电池电量", v: store.hasState ? fmt(store.realBattery) + "%" : "—")
                 sep
-                mini(k: "车内温度", v: "22°C")
+                mini(k: "总里程", v: store.hasState ? fmt(store.realOdometer) + " km" : "—")
                 sep
-                mini(k: "动力状态", v: "已熄火")
+                mini(k: "数据来源", v: store.hasState ? "车辆实时" : "未连接")
             }
             .background(p.card)
             .cornerRadius(14)
@@ -187,7 +206,7 @@ struct EnergyPage: View {
                 }
             }
             .frame(height: 6).padding(.top, 10)
-            Text(barColor == .green ? "满油估算 695 km" : "总里程 12860 km")
+            Text(barColor == .green ? (store.hasState ? "实时油量/电量" : "尚未读取车况") : (store.hasState ? "满油/满电估算续航" : "尚未读取车况"))
                 .font(.system(size: 9)).foregroundColor(p.textSecondary).padding(.top, 5)
         }
         .padding(14)
@@ -208,8 +227,19 @@ struct EnergyPage: View {
 
 // MARK: - 状态页
 struct StatusPage: View {
+    @EnvironmentObject var store: VehicleStore
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
+
+    private func tyreVal(_ keys: [String]) -> String {
+        guard let s = store.stateJSON, let v = tyreBar(s, keys: keys) else { return "—" }
+        return String(format: "%.1f", v)
+    }
+    private func textVal(_ keys: [String]) -> String {
+        guard let s = store.stateJSON else { return "—" }
+        for k in keys { let t = s[k].text; if !t.isEmpty { return t } }
+        return "—"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -220,11 +250,11 @@ struct StatusPage: View {
                     Circle().trim(from: 0, to: 0.78)
                         .stroke(p.green, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    Text("100").font(.system(size: 9, weight: .heavy)).foregroundColor(p.green)
+                    Text(store.hasState ? "OK" : "—").font(.system(size: 9, weight: .heavy)).foregroundColor(p.green)
                 }.frame(width: 36, height: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("爱车体检 · 状态极佳").font(.system(size: 12, weight: .bold))
-                    Text("四轮高度4项安全与健康评分").font(.system(size: 9)).foregroundColor(p.textSecondary)
+                    Text(store.hasState ? "爱车体检 · 车况已读取" : "爱车体检 · 尚未读取").font(.system(size: 12, weight: .bold))
+                    Text(store.hasState ? "数据来自车辆实时车况" : "点右上角刷新以读取车况").font(.system(size: 9)).foregroundColor(p.textSecondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundColor(p.textSecondary)
@@ -232,19 +262,19 @@ struct StatusPage: View {
             .padding(11).background(p.card).cornerRadius(14)
             .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
 
-            // 四轮胎压
+            // 四轮胎压（真实字段，读不到显示 —）
             HStack(spacing: 0) {
-                tyre("左前", "2.5", "24°C")
-                tyre("右前", "2.5", "25°C")
-                tyre("左后", "2.4", "23°C")
-                tyre("右后", "2.5", "24°C")
+                tyre("左前", tyreVal(["lFrontTyre", "lfbfPsi", "leftFrontTirePressure"]), textVal(["lFrontTyreTemp", "leftFrontTireTemperature"]) + "°")
+                tyre("右前", tyreVal(["rFrontTyre", "rhbfPsi", "rightFrontTirePressure"]), textVal(["rFrontTyreTemp", "rightFrontTireTemperature"]) + "°")
+                tyre("左后", tyreVal(["lRearTyre", "lfatPsi", "leftRearTirePressure"]), textVal(["lRearTyreTemp", "leftBackTireTemperature"]) + "°")
+                tyre("右后", tyreVal(["rRearTyre", "rhatPsi", "rightRearTirePressure"]), textVal(["rRearTyreTemp", "rightBackTireTemperature"]) + "°")
             }
             .background(p.card).cornerRadius(14)
             .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
             .padding(.top, 11)
 
-            statusRow(icon: "lock.fill", tone: "green", title: "车门与锁止", sub: "全车已闭锁", tag: "正常")
-            statusRow(icon: "rectangle.on.rectangle", tone: "blue", title: "车窗与天窗", sub: "已关闭", tag: "已关")
+            statusRow(icon: "lock.fill", tone: "green", title: "车门与锁止", sub: store.hasState ? "见实时车况" : "尚未读取", tag: store.hasState ? "实时" : "—")
+            statusRow(icon: "rectangle.on.rectangle", tone: "blue", title: "车窗与天窗", sub: store.hasState ? "见实时车况" : "尚未读取", tag: store.hasState ? "实时" : "—")
         }
     }
 

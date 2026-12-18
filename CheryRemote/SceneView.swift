@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 场景页
 struct ScenePageView: View {
@@ -131,6 +132,8 @@ struct MineView: View {
     @AppStorage("themePreference") private var theme: ThemePreference = .system
     @State private var showLogoutConfirm = false
     @State private var pwdInput: String = ""
+    @State private var showRawState = false
+    @State private var copiedState = false
 
     var body: some View {
         ZStack {
@@ -220,6 +223,33 @@ struct MineView: View {
                         mineRow(icon: "arrow.triangle.2.circlepath", tone: "cyan", title: "刷新车辆与车况", value: "")
                     }
                     .background(p.card).cornerRadius(16)
+                    .sheet(isPresented: $showRawState) {
+                        NavigationView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if store.stateError.isEmpty {
+                                    Text(store.stateText)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                } else {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text("读取失败：").font(.headline).foregroundColor(.orange)
+                                        Text(store.stateError).font(.system(size: 12)).foregroundColor(.orange)
+                                        Text(store.status).font(.system(size: 11)).foregroundColor(p.textSecondary)
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .padding()
+                            .navigationTitle("车况原始数据")
+                            .navigationBarItems(trailing: Button {
+                                UIPasteboard.general.string = store.stateText + "\n" + store.status
+                                copiedState = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedState = false }
+                            } label: {
+                                Text(copiedState ? "已复制" : "复制全部")
+                            })
+                        }
+                    }
                     .shadow(color: p.cardShadow, radius: 8, x: 0, y: 4)
 
                     // 关于
@@ -264,6 +294,7 @@ struct MineView: View {
         .padding(14).contentShape(Rectangle())
         .onTapGesture {
             if title == "刷新车辆与车况" { Task { await store.loadVehicles(); await store.loadState() } }
+            else if title == "车况原始数据" { showRawState = true }
         }
     }
 }

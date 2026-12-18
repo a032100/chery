@@ -56,6 +56,8 @@ final class VehicleStore: ObservableObject {
     @Published var vehicleRows: [VehicleRow] = []
     @Published var selectedVIN = ""
     @Published var stateText = "尚未读取车况"
+    @Published var stateJSON: JSON? = nil
+    @Published var stateError = ""
     @Published var qqImageBase64 = ""
 
     // 奇瑞滑块验证
@@ -232,8 +234,13 @@ final class VehicleStore: ObservableObject {
             loggedIn = true
             status = "登录成功，正在读取车辆…"
             await loadVehicles()
+            if !vehicleRows.isEmpty {
+                status = "正在读取车况…"
+                await loadState()
+            }
         } catch {
             status = "登录失败：" + describe(error)
+            lastResult = "登录失败：" + describe(error)
         }
     }
 
@@ -259,9 +266,11 @@ final class VehicleStore: ObservableObject {
             }
             vehicleRows = list.map { VehicleRow(vin: vin(of: $0), label: vehicleLabel($0)) }
             if selectedVIN.isEmpty { selectedVIN = vehicleRows.first?.vin ?? "" }
-            status = "读取到 \(list.count) 辆车"
+            status = list.isEmpty ? "账号下没有绑定的车辆" : "读取到 \(list.count) 辆车"
+            lastResult = list.isEmpty ? "账号下没有读取到车辆，请确认该车已绑定到此账号" : "读取到 \(list.count) 辆车"
         } catch {
             status = "读取车辆失败：" + describe(error)
+            lastResult = "读取车辆失败：" + describe(error)
         }
     }
 
@@ -286,12 +295,24 @@ final class VehicleStore: ObservableObject {
                 guard let s = jetourStsp else { status = "请先登录"; return }
                 value = try await s.state(vin: selectedVIN)
             }
+            stateJSON = value
             stateText = pretty(value)
+            stateError = ""
             status = "车况已更新"
+            lastResult = "车况读取成功"
         } catch {
             status = "读取车况失败：" + describe(error)
+            stateError = describe(error)
+            lastResult = "读取车况失败：" + describe(error)
         }
     }
+
+    // MARK: 真实车况字段（供界面显示，读不到返回 nil）
+    var realFuel: Double? { guard let s = stateJSON else { return nil }; return fuelPercent(s) }
+    var realBattery: Double? { guard let s = stateJSON else { return nil }; return batteryPercent(s) }
+    var realRange: Double? { guard let s = stateJSON else { return nil }; return rangeKm(s) }
+    var realOdometer: Double? { guard let s = stateJSON else { return nil }; return odometerKm(s) }
+    var hasState: Bool { stateJSON != nil }
 
     // MARK: 下发控制
     func perform(_ cmd: VehicleCommand) async {
@@ -430,6 +451,8 @@ final class VehicleStore: ObservableObject {
         vehicleRows = []
         selectedVIN = ""
         stateText = "尚未读取车况"
+        stateJSON = nil
+        stateError = ""
         lastResult = "尚无指令回执"
         qqImageBase64 = ""
         status = "已退出登录"
