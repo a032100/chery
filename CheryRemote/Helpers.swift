@@ -69,9 +69,7 @@ func pickNum(_ state: JSON, keys: [String]) -> Double? {
         switch v {
         case .number(let n): num = n
         case .string(let s):
-            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard t.range(of: #"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$#, options: .regularExpression) != nil else { continue }
-            num = Double(t)
+            num = Double(s.trimmingCharacters(in: .whitespacesAndNewlines))
         default: continue
         }
         if let n = num, n.isFinite, n >= 0, ![65535, 4294967295, 281474976710655].contains(n) {
