@@ -130,6 +130,7 @@ struct MineView: View {
     private var p: Palette { Palette(scheme: scheme) }
     @AppStorage("themePreference") private var theme: ThemePreference = .system
     @State private var showLogoutConfirm = false
+    @State private var pwdInput: String = ""
 
     var body: some View {
         ZStack {
@@ -177,6 +178,35 @@ struct MineView: View {
                         .cornerRadius(14)
                         Text("选择「跟随系统」将自动适配系统的深色模式。")
                             .font(.system(size: 10)).foregroundColor(p.textSecondary)
+                    }
+                    .padding(16).background(p.card).cornerRadius(16)
+                    .shadow(color: p.cardShadow, radius: 8, x: 0, y: 4)
+
+                    // 车控密码
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "key.fill").foregroundColor(p.accent)
+                            Text("车控密码").font(.system(size: 14, weight: .bold))
+                        }
+                        Text("奇瑞指令被服务器拒绝(400)时，多半是需要你在官方 App 里设置的「控制密码」。填写后保存再试。")
+                            .font(.system(size: 10)).foregroundColor(p.textSecondary)
+                        HStack {
+                            SecureField("输入车控密码", text: $pwdInput)
+                                .textFieldStyle(.roundedBorder)
+                            Button {
+                                Task { await store.setControlPassword(pwdInput); pwdInput = "" }
+                            } label: {
+                                Text("保存").font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
+                                    .background(p.accent).cornerRadius(9)
+                            }.buttonStyle(.plain)
+                        }
+                        if !store.controlPassword.isEmpty {
+                            HStack(spacing: 4) {
+                                Image(systemName: "checkmark.circle.fill").foregroundColor(p.green)
+                                Text("已设置密码，指令将自动携带").font(.system(size: 10)).foregroundColor(p.green)
+                            }
+                        }
                     }
                     .padding(16).background(p.card).cornerRadius(16)
                     .shadow(color: p.cardShadow, radius: 8, x: 0, y: 4)

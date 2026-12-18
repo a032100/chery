@@ -45,6 +45,8 @@ final class VehicleStore: ObservableObject {
     @Published var pin = ""
     @Published var modelCode = "KX65EV"
     @Published var usePassword = true
+    /// 奇瑞车控密码（对应官方 App 的「控制密码」，下发指令时作为 x-Rc-Pwd）
+    @Published var controlPassword: String = UserDefaults.standard.string(forKey: "controlPassword") ?? ""
 
     @Published var status = "请选择品牌并登录"
     @Published var lastResult = "尚无指令回执"
@@ -219,6 +221,14 @@ final class VehicleStore: ObservableObject {
                 }
                 jetourStsp = try JetourSTSPClient.fromSession(session)
             }
+            // 登录成功后，把已保存的车控密码应用到对应客户端
+            if !controlPassword.isEmpty {
+                do {
+                    if brand == .chery || brand == .qq {
+                        try await ensureChery().setControlCredential(controlPassword)
+                    }
+                } catch { /* 密码无效不阻断登录，发指令时会再次提示 */ }
+            }
             loggedIn = true
             status = "登录成功，正在读取车辆…"
             await loadVehicles()
@@ -286,8 +296,14 @@ final class VehicleStore: ObservableObject {
     // MARK: 下发控制
     func perform(_ cmd: VehicleCommand) async {
         guard !selectedVIN.isEmpty else { status = "请先选择车辆"; return }
+        guard !isBusy else {
+            status = "上一条指令还在执行，请稍候再点"
+            lastResult = "指令被忽略：" + status
+            return
+        }
         isBusy = true
         defer { isBusy = false }
+        lastResult = "正在下发「\(cmd.rawValue)」…"
         let vin = selectedVIN
         do {
             switch brand {
@@ -379,7 +395,28 @@ final class VehicleStore: ObservableObject {
             }
             status = "指令已提交并查询回执"
         } catch {
-            status = "控制失败：" + describe(error)
+            let reason = describe(error)
+            status = "控制失败：" + reason
+            lastResult = "「\(cmd.rawValue)」控制失败：\(reason)"
+        }
+    }
+
+    /// 设置奇瑞车控密码（服务器要求 x-Rc-Pwd，未设置会被拒 400）
+    func setControlPassword(_ value: String) async {
+        guard !value.isEmpty else { status = "请输入车控密码"; return }
+        do {
+            if brand == .chery || brand == .qq {
+                let c = try ensureChery()
+                try await c.setControlCredential(value)
+            } else {
+                // 智云 / 捷途用 PIN，直接保存在 store
+                pin = value
+            }
+            controlPassword = value
+            UserDefaults.standard.set(value, forKey: "controlPassword")
+            status = "车控密码已保存，请重新下发指令"
+        } catch {
+            status = "保存车控密码失败：" + describe(error)
         }
     }
 

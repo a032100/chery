@@ -3,7 +3,21 @@ import CheryVehicleSDK
 
 func describe(_ error: Error) -> String {
     switch error {
-    case let e as CheryError: return e.description
+    case let e as CheryError:
+        switch e {
+        case .invalidInput: return "参数无效（请确认已选择车辆）"
+        case .authentication: return "登录已失效，请退出后重新登录"
+        case .protocolError: return "服务器返回异常，请重试"
+        case .transport: return "网络连接失败，请检查网络"
+        case .http(let code): return "网络错误 HTTP \(code)"
+        case .business(let code):
+            if code == "400" { return "服务器拒绝(400)：多为车控密码未设置或车辆离线" }
+            return "服务器拒绝(\(code))：请核对车辆是否在线、车控密码是否正确"
+        case .unsupported: return "该功能不支持当前品牌或车型"
+        case .busy: return "上一条指令还在执行，请稍候再点"
+        case .uncertain: return "指令结果不确定，请先看车辆实际状态，勿重复下发"
+        case .timeout: return "等待车辆回执超时：车辆可能离线或未响应，指令可能未执行"
+        }
     case let e as QQLoginError: return e.description
     case let e as JetourNTSPError: return e.description
     case let e as STSPError: return "服务错误 \(e.code)：\(e.serverMessage)"

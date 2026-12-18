@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 整车首页
 struct CarHomeView: View {
@@ -57,7 +58,9 @@ struct CarHomeView: View {
                         switch subTab {
                         case 1: EnergyPage().padding(.top, 12)
                         case 2: StatusPage().padding(.top, 12)
-                        default: ControlGrid(onCommand: runCmd, flash: flashToast).padding(.top, 12)
+                        default:
+                            ControlGrid(onCommand: runCmd, flash: flashToast).padding(.top, 12)
+                            ReceiptBanner().padding(.top, 12)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -99,7 +102,7 @@ struct CarHomeView: View {
 
     private func flashToast() {
         showToast = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { showToast = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { showToast = false }
     }
 
     private func runCmd(_ cmd: VehicleCommand) {
@@ -274,5 +277,53 @@ struct StatusPage: View {
         .padding(12).background(p.card).cornerRadius(14)
         .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
         .padding(.top, 11)
+    }
+}
+
+// MARK: - 常驻指令回执（含完整错误，可复制）
+struct ReceiptBanner: View {
+    @EnvironmentObject var store: VehicleStore
+    @Environment(\.colorScheme) private var scheme
+    private var p: Palette { Palette(scheme: scheme) }
+    @State private var copied = false
+
+    private var isFail: Bool {
+        store.lastResult.contains("失败") || store.lastResult.contains("超时") || store.lastResult.contains("拒绝")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: isFail ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundColor(isFail ? .orange : p.green)
+                Text("最近指令回执").font(.system(size: 12, weight: .bold))
+                Spacer()
+                Button {
+                    UIPasteboard.general.string = store.lastResult + "\n" + store.status
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        Text(copied ? "已复制" : "复制")
+                    }
+                    .font(.system(size: 10, weight: .semibold)).foregroundColor(p.accent)
+                }.buttonStyle(.plain)
+            }
+            Text(store.lastResult)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(isFail ? (scheme == .dark ? Color(hex: "f0a24a") : Color(hex: "b5451a")) : p.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Text(store.status)
+                .font(.system(size: 10)).foregroundColor(p.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .padding(13)
+        .background(isFail ? (scheme == .dark ? Color(hex: "3a2418") : Color(hex: "fff3e0")) : p.card)
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .stroke(isFail ? Color.orange.opacity(0.35) : Color.clear, lineWidth: 1))
     }
 }
