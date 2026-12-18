@@ -61,6 +61,35 @@ func vehicleLabel(_ car: JSON) -> String {
     return v.isEmpty ? name : "\(name) · \(v)"
 }
 
+// 短信/滑块场景专用错误描述（与车控场景区分，避免误导）
+func describeSMS(_ error: Error) -> String {
+    switch error {
+    case let e as CheryError:
+        switch e {
+        case .invalidInput: return "手机号或验证参数无效"
+        case .authentication: return "会话已失效，请稍后重试"
+        case .protocolError: return "服务器返回异常，请重试"
+        case .transport: return "网络连接失败，请检查网络"
+        case .http(let code): return "网络错误 HTTP \(code)"
+        case .business(let code):
+            if code == "500" { return "服务器繁忙(500)：验证票据未被接受或短信通道暂时不可用，请重试或稍后再发" }
+            if code == "400" { return "请求被拒(400)：请确认手机号正确并重新完成安全验证" }
+            return "服务器拒绝(\(code))，请稍后重试"
+        case .busy: return "操作过于频繁，请稍候再试"
+        case .timeout: return "请求超时，请检查网络后重试"
+        case .unsupported, .uncertain: return "暂时无法发送，请重试"
+        }
+    case let e as SliderVerificationError:
+        switch e {
+        case .invalidInput: return "滑块参数无效，请重试"
+        case .invalidState: return "验证已过期或重复，请重新获取验证码"
+        case .untrustedSource: return "验证来源异常，请重试"
+        case .failed: return "安全验证未通过，请重试"
+        }
+    default: return "\(error)"
+    }
+}
+
 // 从 SDK 的 JSON 里按多个候选键取数字（支持 number / string，过滤哨兵值）
 func pickNum(_ state: JSON, keys: [String]) -> Double? {
     for key in keys {

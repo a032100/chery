@@ -59,20 +59,21 @@ struct MainShell: View {
     }
 }
 
-// MARK: - 奇瑞滑块验证弹层
+// MARK: - 奇瑞滑块验证弹层（使用 SDK 官方验证页）
 struct SliderSheetView: View {
     @EnvironmentObject var store: VehicleStore
 
     var body: some View {
         NavigationView {
             ZStack {
-                if let url = store.sliderSourceURL {
-                    SliderWebView(
-                        html: store.sliderHTML,
-                        sourceURL: url,
-                        bootstrap: store.sliderBootstrap
-                    ) { message in
-                        Task { await store.handleSliderMessage(message) }
+                if let session = store.sliderSession {
+                    SliderCaptchaView(presentation: .official, session: session) { result in
+                        switch result {
+                        case .success(let verified):
+                            Task { await store.completeSlider(verified) }
+                        case .failure(let error):
+                            store.failSlider(error)
+                        }
                     }
                 }
             }

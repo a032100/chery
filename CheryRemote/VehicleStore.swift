@@ -65,7 +65,7 @@ final class VehicleStore: ObservableObject {
     @Published var sliderHTML = ""
     @Published var sliderSourceURL: URL?
     @Published var sliderBootstrap = ""
-    private var sliderSession: SliderSession?
+    var sliderSession: SliderSession?
 
     private let deviceID = UUID().uuidString.replacingOccurrences(of: "-", with: "")
     private var chery: CheryClient?
@@ -96,15 +96,33 @@ final class VehicleStore: ObservableObject {
         guard phone.range(of: "^[0-9]{11}$", options: .regularExpression) != nil else {
             throw CheryError.invalidInput
         }
-        let session = try SliderSession(phone: phone)
-        // 用 SDK 自带的轻量验证页，通过本地 URL 承载（SDK 允许 localhost）
-        let source = URL(string: "http://127.0.0.1:49152/chery_slider.html")!
-        let d = try session.prepareLightweight(sourceURL: source)
-        sliderSession = session
-        sliderHTML = d["html"].text
-        sliderBootstrap = d["bootstrap_script"].text
-        sliderSourceURL = source
+        // 直接用奇瑞官方验证页（.official），其生成的 ticket 才是服务端认可的，
+        // 避免自建轻量页因腾讯滑块 AppId 不匹配导致票据校验失败(500)。
+        sliderSession = try SliderSession(phone: phone)
         showSlider = true
+    }
+
+    /// 官方滑块验证完成回调：票据已由 SDK 校验通过，取出并发送短信
+    func completeSlider(_ session: SliderSession) async {
+        do {
+            let proof = try session.consume(phone: phone)
+            let c = try ensureChery()
+            _ = try await c.sendSMSCode(phone: phone, slideVerifyParam: proof)
+            showSlider = false
+            sliderSession = nil
+            status = "短信验证码已发送，请填写后点登录"
+        } catch {
+            showSlider = false
+            sliderSession = nil
+            status = "发送短信失败：" + describeSMS(error)
+        }
+    }
+
+    /// 官方滑块验证失败回调
+    func failSlider(_ error: Error) {
+        showSlider = false
+        sliderSession = nil
+        status = "安全验证失败：" + describeSMS(error)
     }
 
     /// WebView 回传 spBridge 消息时调用
