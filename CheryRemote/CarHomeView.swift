@@ -8,6 +8,7 @@ struct CarHomeView: View {
     private var p: Palette { Palette(scheme: scheme) }
     @State private var subTab = 0
     @State private var showToast = false
+    @State private var showVehicleMenu = false
 
     var body: some View {
         ZStack {
@@ -31,12 +32,19 @@ struct CarHomeView: View {
                         }
                         Spacer()
                         HStack(spacing: 16) {
-                            Button { } label: { Image(systemName: "gearshape").font(.system(size: 17)) }
+                            Button { showVehicleMenu = true } label: { Image(systemName: "gearshape").font(.system(size: 17)) }
                             Button { Task { await store.loadState(); flashToast() } } label: {
                                 Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 17))
                             }
                         }
                         .foregroundColor(p.text)
+                        .actionSheet(isPresented: $showVehicleMenu) {
+                            ActionSheet(
+                                title: Text("车辆与设置"),
+                                message: Text("当前：\(store.vehicleRows.first?.label ?? "未选择")\n共 \(store.vehicleRows.count) 辆车"),
+                                buttons: vehicleMenuButtons
+                            )
+                        }
                     }
                     .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 10)
 
@@ -115,39 +123,99 @@ struct CarHomeView: View {
     private func runCmd(_ cmd: VehicleCommand) {
         Task { await store.perform(cmd); flashToast() }
     }
+
+    private var vehicleMenuButtons: [ActionSheet.Button] {
+        var buttons: [ActionSheet.Button] = []
+        // 车辆切换
+        for row in store.vehicleRows {
+            let isSelected = row.vin == store.selectedVIN
+            buttons.append(.default(Text("\(isSelected ? "✓ " : "")切换车辆：\(row.label)"))) {
+                store.selectedVIN = row.vin
+                Task { await store.loadState() }
+            }
+        }
+        buttons.append(.default(Text("刷新车辆列表"))) { Task { await store.loadVehicles() } }
+        buttons.append(.default(Text("读取功能权限"))) { Task { await store.loadPermissions(); flashToast() } }
+        buttons.append(.default(Text("车辆检测"))) { runCmd(.vehicleInspection) }
+        buttons.append(.cancel())
+        return buttons
+    }
 }
 
-// MARK: - 控车功能网格
+// MARK: - 控车功能网格（按分组覆盖全部可用指令）
 struct ControlGrid: View {
     let onCommand: (VehicleCommand) -> Void
     let flash: () -> Void
 
-    private struct Item: Identifiable {
-        let id = UUID()
-        let icon: String, tone: String, name: String, sub: String, cmd: VehicleCommand?, on: Bool
+    // 指令 → 图标 / 色调
+    static func icon(for cmd: VehicleCommand) -> String {
+        switch cmd {
+        case .lock: return "lock.fill"
+        case .unlock: return "lock.open.fill"
+        case .windowOpen, .windowVent: return "wind"
+        case .windowClose: return "rectangle.on.rectangle"
+        case .sunroofOpen, .sunroofClose: return "rectangle.portrait.and.arrow.right"
+        case .tailgate, .tailgateClose: return "arrow.up.circle.fill"
+        case .frunk: return "cube"
+        case .airOn: return "snowflake"
+        case .airOff: return "power.circle.fill"
+        case .seatHeat: return "flame"
+        case .seatVent: return "wind"
+        case .frontDefrost, .rearDefrost: return "thermometer.sun"
+        case .rapidHeat: return "flame.fill"
+        case .rapidCold: return "snowflake"
+        case .start: return "power.circle.fill"
+        case .stop: return "power"
+        case .reserve: return "clock.fill"
+        case .chargeStart, .chargeStop: return "bolt.fill"
+        case .batteryHeat: return "battery.100.bolt"
+        case .findCar: return "speaker.wave.2.fill"
+        case .eagleEye: return "eye.fill"
+        case .welcomeLight: return "lightbulb.fill"
+        case .lowBeam: return "lightbulb.fill"
+        case .steeringHeat: return "circle.fill"
+        case .sunShade: return "rectangle.inset.fill"
+        case .sentinel: return "eye.circle.fill"
+        case .petMode: return "heart.fill"
+        case .theftRemind: return "bell.badge.fill"
+        case .vehicleInspection: return "cross.case.fill"
+        case .locate: return "location.fill"
+        case .wakeup: return "bolt.fill"
+        }
     }
-    private let items: [Item] = [
-        .init(icon: "lock.open.fill", tone: "green", name: "远程解锁", sub: "已解锁", cmd: .unlock, on: true),
-        .init(icon: "power.circle.fill", tone: "blue", name: "远程启动", sub: "远程预热/电", cmd: .start, on: false),
-        .init(icon: "snowflake", tone: "cyan", name: "空调调温", sub: "22°C", cmd: .airOn, on: false),
-        .init(icon: "wind", tone: "cyan", name: "车窗通风", sub: "", cmd: .windowOpen, on: false),
-        .init(icon: "rectangle.on.rectangle", tone: "purple", name: "一键关窗", sub: "", cmd: .windowClose, on: false),
-        .init(icon: "speaker.wave.2.fill", tone: "orange", name: "闪灯鸣笛", sub: "", cmd: .findCar, on: false),
-        .init(icon: "arrow.up.circle.fill", tone: "orange", name: "打开尾门", sub: "", cmd: .tailgate, on: false),
-        .init(icon: "location.fill", tone: "blue", name: "车辆定位", sub: "", cmd: .findCar, on: false),
-        .init(icon: "power", tone: "red", name: "远程熄火", sub: "", cmd: .stop, on: false),
-    ]
+    static func tone(for cmd: VehicleCommand) -> String {
+        switch cmd.group {
+        case .door: return "blue"
+        case .climate: return "cyan"
+        case .energy: return "green"
+        case .comfort: return "orange"
+        case .safety: return "purple"
+        }
+    }
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
-            ForEach(items) { item in
-                FunctionCell(icon: item.icon, tone: item.tone, name: item.name, sub: item.sub, on: item.on) {
-                    if let cmd = item.cmd { onCommand(cmd) }
-                    flash()
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(CommandGroup.allCases) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.rawValue)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(p.textSecondary)
+                        .padding(.leading, 2)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+                        ForEach(VehicleCommand.allCases.filter { $0.group == group }) { cmd in
+                            FunctionCell(icon: icon(for: cmd), tone: tone(for: cmd), name: cmd.rawValue, sub: "", on: false) {
+                                onCommand(cmd)
+                                flash()
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+
+    private var p: Palette { Palette(scheme: scheme) }
+    @Environment(\.colorScheme) private var scheme
 }
 
 // MARK: - 能源页

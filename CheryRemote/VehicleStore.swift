@@ -11,19 +11,72 @@ enum Brand: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-// MARK: - 常用指令
+// MARK: - 车辆指令（覆盖 SDK 可用能力）
 enum VehicleCommand: String, CaseIterable, Identifiable {
+    // 门窗
     case lock = "锁车"
     case unlock = "解锁"
-    case findCar = "闪灯鸣笛"
     case windowOpen = "开窗"
     case windowClose = "关窗"
+    case windowVent = "车窗通风"
+    case sunroofOpen = "开天窗"
+    case sunroofClose = "关天窗"
+    case tailgate = "开后备箱"
+    case tailgateClose = "关后备箱"
+    case frunk = "开前备箱"
+    // 空调 / 座舱
     case airOn = "开空调"
     case airOff = "关空调"
+    case seatHeat = "座椅加热"
+    case seatVent = "座椅通风"
+    case frontDefrost = "前挡除霜"
+    case rearDefrost = "后窗除霜"
+    case rapidHeat = "一键Heating"
+    case rapidCold = "一键降温"
+    // 启动 / 能源
     case start = "远程启动"
     case stop = "熄火"
-    case tailgate = "开后备箱"
+    case reserve = "立即备车"
+    case chargeStart = "开始充电"
+    case chargeStop = "停止充电"
+    case batteryHeat = "电池加热"
+    // 舒适 / 灯光
+    case findCar = "闪灯鸣笛"
+    case eagleEye = "鹰眼寻车"
+    case welcomeLight = "迎宾灯"
+    case lowBeam = "近光灯"
+    case steeringHeat = "方向盘加热"
+    case sunShade = "遮阳帘"
+    // 安全 / 看护
+    case sentinel = "哨兵模式"
+    case petMode = "宠物模式"
+    case theftRemind = "防盗提醒"
+    case vehicleInspection = "车辆检测"
+    case locate = "车辆定位"
+    case wakeup = "唤醒车辆"
     var id: String { rawValue }
+}
+
+// 指令分组（用于界面分区展示）
+enum CommandGroup: String, CaseIterable, Identifiable {
+    case door = "门窗"
+    case climate = "空调座舱"
+    case energy = "启动能源"
+    case comfort = "舒适灯光"
+    case safety = "安全看护"
+    var id: String { rawValue }
+}
+
+extension VehicleCommand {
+    var group: CommandGroup {
+        switch self {
+        case .lock, .unlock, .windowOpen, .windowClose, .windowVent, .sunroofOpen, .sunroofClose, .tailgate, .tailgateClose, .frunk: return .door
+        case .airOn, .airOff, .seatHeat, .seatVent, .frontDefrost, .rearDefrost, .rapidHeat, .rapidCold: return .climate
+        case .start, .stop, .reserve, .chargeStart, .chargeStop, .batteryHeat: return .energy
+        case .findCar, .eagleEye, .welcomeLight, .lowBeam, .steeringHeat, .sunShade: return .comfort
+        case .sentinel, .petMode, .theftRemind, .vehicleInspection, .locate, .wakeup: return .safety
+        }
+    }
 }
 
 // MARK: - 车辆行
@@ -307,6 +360,108 @@ final class VehicleStore: ObservableObject {
         }
     }
 
+    // MARK: 查询类数据（行程 / 停车位置 / 权限）
+    @Published var tripRecordsText = "尚未读取行程"
+    @Published var tripJSON: JSON? = nil
+    @Published var lastTripText = "尚未读取行程"
+    @Published var locationText = "尚未刷新位置"
+    @Published var featuresText = "尚未读取权限"
+    @Published var permissionJSON: JSON? = nil
+
+    /// 读取行程记录（奇瑞账号下该车的行程）
+    func loadTripRecords() async {
+        guard !selectedVIN.isEmpty else { status = "请先选择车辆"; return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let value: JSON
+            switch brand {
+            case .chery, .qq:
+                guard let c = chery else { status = "请先登录"; return }
+                value = try await c.tripRecords(vin: selectedVIN)
+            case .zhiyun:
+                guard let z = zhiyun else { status = "请先登录"; return }
+                value = try await z.tripRecords(vin: selectedVIN)
+            case .jetour:
+                status = "捷途暂不支持行程记录查询"; return
+            }
+            tripJSON = value
+            tripRecordsText = pretty(value)
+            status = "行程记录已读取"
+        } catch {
+            tripRecordsText = "读取失败：" + describe(error)
+            status = "读取行程失败：" + describe(error)
+        }
+    }
+
+    /// 读取最近一次行程摘要
+    func loadLastTrip() async {
+        guard !selectedVIN.isEmpty else { status = "请先选择车辆"; return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            guard let c = chery, brand == .chery || brand == .qq else {
+                status = "当前品牌暂不支持最近行程摘要"; return
+            }
+            let value = try await c.lastTrip(vin: selectedVIN)
+            lastTripText = pretty(value)
+            status = "最近行程已读取"
+        } catch {
+            lastTripText = "读取失败：" + describe(error)
+            status = "读取最近行程失败：" + describe(error)
+        }
+    }
+
+    /// 刷新车辆位置：下发定位刷新指令后，读取最新车况里的经纬度
+    func refreshLocation() async {
+        guard !selectedVIN.isEmpty else { status = "请先选择车辆"; return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            guard let c = chery, brand == .chery || brand == .qq else {
+                status = "当前品牌暂不支持车辆定位"; return
+            }
+            // 先下发定位刷新，再读取车况中的位置字段
+            _ = try await c.controls.vehicleLocation([:], vin: selectedVIN, allowUnverified: true)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            let v = try await c.state(vin: selectedVIN)
+            let latKeys = ["latitude", "lat", "gpsLatitude", "vehLatitude"]
+            let lonKeys = ["longitude", "lon", "lng", "gpsLongitude", "vehLongitude"]
+            var lat = "", lon = ""
+            for k in latKeys { let t = v[k].text; if !t.isEmpty { lat = t; break } }
+            for k in lonKeys { let t = v[k].text; if !t.isEmpty { lon = t; break } }
+            if lat.isEmpty && lon.isEmpty {
+                // 车况顶层没有坐标，展示完整车况里的定位相关原文
+                locationText = "已下发定位刷新。服务器返回的定位字段：\n" + pretty(v)
+            } else {
+                locationText = "纬度：\(lat)\n经度：\(lon)\n地图：https://uri.amap.com/marker?position=\(lon),\(lat)"
+            }
+            status = "车辆定位已刷新"
+        } catch {
+            locationText = "刷新失败：" + describe(error)
+            status = "刷新定位失败：" + describe(error)
+        }
+    }
+
+    /// 读取车辆功能权限（哪些远程功能对本车可用）
+    func loadPermissions() async {
+        guard !selectedVIN.isEmpty else { status = "请先选择车辆"; return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            guard let c = chery, brand == .chery || brand == .qq else {
+                status = "当前品牌暂不支持权限查询"; return
+            }
+            let value = try await c.permissions(vin: selectedVIN)
+            permissionJSON = value
+            featuresText = pretty(value)
+            status = "车辆权限已读取"
+        } catch {
+            featuresText = "读取失败：" + describe(error)
+            status = "读取权限失败：" + describe(error)
+        }
+    }
+
     // MARK: 真实车况字段（供界面显示，读不到返回 nil）
     var realFuel: Double? { guard let s = stateJSON else { return nil }; return fuelPercent(s) }
     var realBattery: Double? { guard let s = stateJSON else { return nil }; return batteryPercent(s) }
@@ -337,6 +492,16 @@ final class VehicleStore: ObservableObject {
                 case .findCar: ticket = try await c.controls.findCar(vin: vin, allowUnverified: true)
                 case .windowOpen: ticket = try await c.controlWindows(mode: "open", vin: vin)
                 case .windowClose: ticket = try await c.controlWindows(mode: "close", vin: vin)
+                case .windowVent: ticket = try await c.controlWindows(mode: "vent", vin: vin)
+                case .sunroofOpen: ticket = try await c.controls.sunroof([
+                    "skylightType": .string("1"), "controlType": .string("1")
+                ], vin: vin, allowUnverified: true)
+                case .sunroofClose: ticket = try await c.controls.sunroof([
+                    "skylightType": .string("1"), "controlType": .string("0")
+                ], vin: vin, allowUnverified: true)
+                case .tailgate: ticket = try await c.controlTailgate(mode: "open", vin: vin, allowUnverified: true)
+                case .tailgateClose: ticket = try await c.controlTailgate(mode: "close", vin: vin, allowUnverified: true)
+                case .frunk: ticket = try await c.controls.frunkControl(["controlType": .number(1)], vin: vin, allowUnverified: true)
                 case .airOn:
                     ticket = try await c.controls.air([
                         "airControlType": .string("1"), "temperature": .string("25"),
@@ -346,17 +511,43 @@ final class VehicleStore: ObservableObject {
                     ticket = try await c.controls.air([
                         "airControlType": .string("0"), "airType": .string("0"),
                     ], vin: vin, allowUnverified: true)
+                case .seatHeat:
+                    ticket = try await c.controls.seat(["mSeatHeating": .string("1"), "pSeatHeating": .string("1"), "times": .number(5)], vin: vin, allowUnverified: true)
+                case .seatVent:
+                    ticket = try await c.controls.seat(["mSeatAiry": .string("1"), "pSeatAiry": .string("1"), "times": .number(5)], vin: vin, allowUnverified: true)
+                case .frontDefrost:
+                    ticket = try await c.controls.frontWindshield(["frontWindshieldHeat": .string("1"), "times": .number(5)], vin: vin, allowUnverified: true)
+                case .rearDefrost:
+                    ticket = try await c.controls.rearWindowDefrosting(["controlType": .number(1), "times": .number(5)], vin: vin, allowUnverified: true)
+                case .rapidHeat:
+                    ticket = try await c.controls.air(["rapidHeat": .string("1"), "times": .string("5"), "airType": .string("0")], vin: vin, allowUnverified: true)
+                case .rapidCold:
+                    ticket = try await c.controls.air(["rapidCold": .string("1"), "times": .string("5"), "airType": .string("0")], vin: vin, allowUnverified: true)
                 case .start: ticket = try await c.startEngine(minutes: 15, vin: vin)
                 case .stop: ticket = try await c.stopEngine(vin: vin, allowUnverified: true)
-                case .tailgate:
-                    ticket = try await c.controlTailgate(mode: "open", vin: vin, allowUnverified: true)
+                case .reserve: ticket = try await c.controls.vehicleStandby(["prepareCarSwitch": .string("1")], vin: vin, allowUnverified: true)
+                case .chargeStart: ticket = try await c.controls.chargeStartStopControl(["controlType": .string("1")], vin: vin, allowUnverified: true)
+                case .chargeStop: ticket = try await c.controls.chargeStartStopControl(["controlType": .string("0")], vin: vin, allowUnverified: true)
+                case .batteryHeat: ticket = try await c.controls.batteryPackHeat(["switchState": .string("1")], vin: vin, allowUnverified: true)
+                case .eagleEye: ticket = try await c.controls.eagleEyeFindCar([:], vin: vin, allowUnverified: true)
+                case .welcomeLight:
+                    ticket = try await c.controls.welcomeLightControl(["controlType": .string("1"), "mode": .string("1")], vin: vin, allowUnverified: true)
+                case .lowBeam: ticket = try await c.controls.lowBeamControl(["controlType": .number(1)], vin: vin, allowUnverified: true)
+                case .steeringHeat: ticket = try await c.controls.steeringWheelControl(["controlType": .string("1"), "level": .number(1), "times": .number(5)], vin: vin, allowUnverified: true)
+                case .sunShade: ticket = try await c.controls.sunShadeControl(["controlType": .number(1)], vin: vin, allowUnverified: true)
+                case .sentinel: ticket = try await c.controls.sentinelMode(["controlType": .number(1)], vin: vin, allowUnverified: true)
+                case .petMode: ticket = try await c.controls.petMode(["controlType": .number(1), "temperature": .string("24")], vin: vin, allowUnverified: true)
+                case .theftRemind: ticket = try await c.controls.theftRemind(["theftAlarmSwitch": .string("1")], vin: vin, allowUnverified: true)
+                case .wakeup: ticket = try await c.controls.vehicleUdpAwaken([:], vin: vin, allowUnverified: true)
+                case .locate: ticket = try await c.controls.vehicleLocation([:], vin: vin, allowUnverified: true)
+                case .vehicleInspection: ticket = try await c.controls.vehicleInspection([:], vin: vin, allowUnverified: true)
                 }
                 let r = try await c.waitForCommand(ticket)
                 lastResult = "状态：\(r.status)　结果码：\(r.resultCode)　\(r.message)"
 
             case .zhiyun:
                 guard let z = zhiyun else { status = "请先登录"; return }
-                let zc: ZhiyunCommand
+                let zc: ZhiyunCommand?
                 switch cmd {
                 case .lock: zc = .lock
                 case .unlock: zc = .unlock
@@ -368,9 +559,11 @@ final class VehicleStore: ObservableObject {
                 case .start: zc = .engineStart(minutes: 5)
                 case .stop: zc = .engineStop
                 case .tailgate: zc = .trunkUnlock
+                default: zc = nil
                 }
+                guard let command = zc else { status = "智云暂不支持「\(cmd.rawValue)」"; lastResult = "智云不支持此指令"; return }
                 let credential: ZhiyunCredential = pin.isEmpty ? .nativePasswordless : .numericPIN(pin)
-                let ticket = try await z.submit(zc, vin: vin, credential: credential)
+                let ticket = try await z.submit(command, vin: vin, credential: credential)
                 let r = try await z.waitForReceipt(ticket)
                 lastResult = "状态：\(r.status.rawValue)　结果：\(r.result)　\(r.message)"
 
@@ -392,6 +585,7 @@ final class VehicleStore: ObservableObject {
                 case .start: action = "engine_start"
                 case .stop: action = "engine_stop"
                 case .tailgate: action = "tailgate"; params = ["controlType": .string("1")]
+                default: status = "捷途暂不支持「\(cmd.rawValue)」"; lastResult = "捷途不支持此指令"; return
                 }
                 let ticket = try await s.submitControl(vin: vin, action: action,
                                                        parameters: params, modelCode: modelCode)
@@ -408,7 +602,7 @@ final class VehicleStore: ObservableObject {
                 case .windowClose: action = "window_close"
                 case .airOn: action = "air_on"
                 case .airOff: action = "air_off"
-                default: status = "QQ 暂不支持该指令"; return
+                default: status = "QQ 暂不支持「\(cmd.rawValue)」"; lastResult = "QQ 不支持此指令"; return
                 }
                 let ticket = try await c.qqControl(vin: vin, action: action)
                 let r = try await c.waitForCommand(ticket)

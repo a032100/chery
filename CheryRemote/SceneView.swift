@@ -7,6 +7,30 @@ struct ScenePageView: View {
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
     @State private var showToast = false
+    @State private var showTrip = false
+    @State private var showLocation = false
+    @State private var showNewScene = false
+    @State private var newSceneName = ""
+    @State private var selectedCmds: Set<VehicleCommand> = []
+    @AppStorage("customScenes") private var customScenesData: String = ""
+
+    private struct CustomScene: Codable, Identifiable {
+        let id: String
+        let name: String
+        let commands: [String]
+    }
+
+    private var customScenes: [CustomScene] {
+        get {
+            guard let d = customScenesData.data(using: .utf8),
+                  let arr = try? JSONDecoder().decode([CustomScene].self, from: d) else { return [] }
+            return arr
+        }
+        set {
+            if let d = try? JSONEncoder().encode(newValue),
+               let s = String(data: d, encoding: .utf8) { customScenesData = s }
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -19,27 +43,37 @@ struct ScenePageView: View {
                             Text("🚗 瑞虎 9").font(.system(size: 10)).foregroundColor(Color(hex: "a08a6e"))
                         }
                         Spacer()
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus")
-                            Text("新建")
-                        }
-                        .font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(LinearGradient(colors: [Color(hex: "5b9bff"), Color(hex: "3f7bf0")], startPoint: .leading, endPoint: .trailing))
-                        .cornerRadius(16)
+                        Button { newSceneName = ""; selectedCmds = []; showNewScene = true } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus")
+                                Text("新建")
+                            }
+                            .font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(LinearGradient(colors: [Color(hex: "5b9bff"), Color(hex: "3f7bf0")], startPoint: .leading, endPoint: .trailing))
+                            .cornerRadius(16)
+                        }.buttonStyle(.plain)
                     }
                     .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
 
                     VStack(spacing: 11) {
                         sceneCard(icon: "flame.fill", bg: Color(hex: "fff1e0"), fg: Color(hex: "ef8b2c"),
-                                  title: "冬季暖车", sub: "启动发动机 → 空调 26°\n座椅加热 → 前挡除霜",
-                                  cmds: [.start, .airOn])
+                                  title: "冬季暖车", sub: "启动发动机 → 空调 → 座椅加热 → 前挡除霜",
+                                  cmds: [.start, .airOn, .seatHeat, .frontDefrost])
                         sceneCard(icon: "snowflake", bg: Color(hex: "e4f6fb"), fg: Color(hex: "1aa7b5"),
-                                  title: "夏季降温", sub: "车窗通风 → 空调 18° → 座椅通风",
-                                  cmds: [.windowOpen, .airOn])
+                                  title: "夏季降温", sub: "车窗通风 → 空调 → 座椅通风 → 一键降温",
+                                  cmds: [.windowOpen, .airOn, .seatVent, .rapidCold])
                         sceneCard(icon: "lock.fill", bg: Color(hex: "e4f8ed"), fg: Color(hex: "1fa85c"),
-                                  title: "离车上锁", sub: "关车窗 → 锁车",
-                                  cmds: [.windowClose, .lock])
+                                  title: "离车上锁", sub: "关车窗 → 关天窗 → 锁车",
+                                  cmds: [.windowClose, .sunroofClose, .lock])
+
+                        // 自定义场景
+                        ForEach(customScenes) { scene in
+                            sceneCard(icon: "star.fill", bg: Color(hex: "f0eaff"), fg: Color(hex: "8a63d2"),
+                                      title: scene.name,
+                                      sub: scene.commands.joined(separator: " → "),
+                                      cmds: scene.commands.compactMap { VehicleCommand(rawValue: $0) })
+                        }
 
                         // 天气建议
                         HStack(spacing: 11) {
@@ -55,7 +89,7 @@ struct ScenePageView: View {
                                     .font(.system(size: 9)).foregroundColor(p.textSecondary).lineLimit(2)
                             }
                             Spacer(minLength: 0)
-                            Button { runScene([.start, .airOn]) } label: {
+                            Button { runScene([.start, .airOn, .frontDefrost]) } label: {
                                 Text("提前暖车").font(.system(size: 10, weight: .semibold)).foregroundColor(.white)
                                     .padding(.horizontal, 11).padding(.vertical, 8).background(Color(hex: "3f7bf0")).cornerRadius(14)
                             }.buttonStyle(.plain)
@@ -64,8 +98,12 @@ struct ScenePageView: View {
                         .background(LinearGradient(colors: scheme == .dark ? [Color(hex: "1c3050"), Color(hex: "21385c")] : [Color(hex: "e8f1ff"), Color(hex: "f0f5ff")], startPoint: .leading, endPoint: .trailing))
                         .cornerRadius(16)
 
-                        listRow(icon: "book.fill", bg: Color(hex: "fff1de"), fg: Color(hex: "e08b2c"), title: "行程记录")
-                        listRow(icon: "mappin", bg: Color(hex: "e8f0ff"), fg: Color(hex: "3f7bf0"), title: "记录当前停车位置")
+                        Button { Task { await store.loadTripRecords(); showTrip = true } } label: {
+                            listRow(icon: "book.fill", bg: Color(hex: "fff1de"), fg: Color(hex: "e08b2c"), title: "行程记录")
+                        }.buttonStyle(.plain)
+                        Button { Task { await store.refreshLocation(); showLocation = true } } label: {
+                            listRow(icon: "mappin", bg: Color(hex: "e8f0ff"), fg: Color(hex: "3f7bf0"), title: "记录当前停车位置")
+                        }.buttonStyle(.plain)
                     }
                     .padding(.horizontal, 16)
                 }
@@ -79,6 +117,63 @@ struct ScenePageView: View {
                     .cornerRadius(12).padding(.bottom, 96).transition(.opacity)
             }
         }
+        .sheet(isPresented: $showTrip) {
+            SceneDataSheet(title: "行程记录", content: store.tripRecordsText)
+        }
+        .sheet(isPresented: $showLocation) {
+            SceneDataSheet(title: "停车位置 / 车辆定位", content: store.locationText)
+        }
+        .sheet(isPresented: $showNewScene) {
+            newSceneSheet
+        }
+    }
+
+    /// 新建自定义场景弹层
+    private var newSceneSheet: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 14) {
+                TextField("场景名称（如：回家模式）", text: $newSceneName)
+                    .textFieldStyle(.roundedBorder)
+                Text("选择要依次执行的指令：").font(.system(size: 12, weight: .bold)).foregroundColor(p.textSecondary)
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        ForEach(VehicleCommand.allCases) { cmd in
+                            Button {
+                                if selectedCmds.contains(cmd) { selectedCmds.remove(cmd) } else { selectedCmds.insert(cmd) }
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Image(systemName: ControlGrid.icon(for: cmd)).font(.system(size: 16))
+                                    Text(cmd.rawValue).font(.system(size: 10))
+                                }
+                                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                                .foregroundColor(selectedCmds.contains(cmd) ? .white : p.text)
+                                .background(selectedCmds.contains(cmd) ? Color(hex: "3f7bf0") : (scheme == .dark ? Color(hex: "1c2b40") : Color(hex: "eef2f8")))
+                                .cornerRadius(10)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding()
+            .navigationTitle("新建场景")
+            .navigationBarItems(
+                leading: Button("取消") { showNewScene = false },
+                trailing: Button("保存") { saveCustomScene() }
+            )
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private func saveCustomScene() {
+        let name = newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !selectedCmds.isEmpty else { return }
+        let scene = CustomScene(id: UUID().uuidString, name: name,
+                                commands: selectedCmds.map { $0.rawValue })
+        var list = customScenes
+        list.append(scene)
+        customScenes = list
+        showNewScene = false
     }
 
     private func sceneCard(icon: String, bg: Color, fg: Color, title: String, sub: String, cmds: [VehicleCommand]) -> some View {
@@ -134,6 +229,7 @@ struct MineView: View {
     @State private var pwdInput: String = ""
     @State private var showRawState = false
     @State private var copiedState = false
+    @State private var showVehicleSwitch = false
 
     var body: some View {
         ZStack {
@@ -218,11 +314,18 @@ struct MineView: View {
                     VStack(spacing: 0) {
                         mineRow(icon: "info.circle.fill", tone: "blue", title: "当前车辆", value: store.vehicleRows.first?.label ?? "未选择")
                         Divider().background(p.divider)
+                        mineRow(icon: "cross.case.fill", tone: "red", title: "车辆检测", value: "")
+                        Divider().background(p.divider)
+                        mineRow(icon: "key.fill", tone: "orange", title: "读取功能权限", value: "")
+                        Divider().background(p.divider)
                         mineRow(icon: "doc.text.fill", tone: "purple", title: "车况原始数据", value: "")
                         Divider().background(p.divider)
                         mineRow(icon: "arrow.triangle.2.circlepath", tone: "cyan", title: "刷新车辆与车况", value: "")
                     }
                     .background(p.card).cornerRadius(16)
+                    .actionSheet(isPresented: $showVehicleSwitch) {
+                        ActionSheet(title: Text("切换车辆"), buttons: vehicleSwitchButtons)
+                    }
                     .sheet(isPresented: $showRawState) {
                         NavigationView {
                             VStack(alignment: .leading, spacing: 8) {
@@ -274,6 +377,22 @@ struct MineView: View {
         }
     }
 
+    private var vehicleSwitchButtons: [ActionSheet.Button] {
+        var buttons: [ActionSheet.Button] = []
+        for row in store.vehicleRows {
+            let vin = row.vin
+            let label = row.label
+            let selected = vin == store.selectedVIN
+            buttons.append(.default(Text("\(selected ? "✓ " : "")\(label)")) {
+                store.selectedVIN = vin
+                Task { await store.loadState() }
+            })
+        }
+        if buttons.isEmpty { buttons.append(.default(Text("暂无车辆，请先刷新"))) }
+        buttons.append(.cancel())
+        return buttons
+    }
+
     private func icon(for t: ThemePreference) -> String {
         switch t { case .system: return "gearshape.2.fill"; case .light: return "sun.max.fill"; case .dark: return "moon.fill" }
     }
@@ -295,6 +414,38 @@ struct MineView: View {
         .onTapGesture {
             if title == "刷新车辆与车况" { Task { await store.loadVehicles(); await store.loadState() } }
             else if title == "车况原始数据" { showRawState = true }
+            else if title == "当前车辆" { showVehicleSwitch = true }
+            else if title == "车辆检测" { Task { await store.perform(.vehicleInspection) } }
+            else if title == "读取功能权限" { Task { await store.loadPermissions() } }
         }
+    }
+}
+
+// MARK: - 场景数据展示弹层（行程 / 定位）
+struct SceneDataSheet: View {
+    let title: String
+    let content: String
+    @Environment(\.colorScheme) private var scheme
+    @State private var copied = false
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                Text(content.isEmpty ? "暂无数据" : content)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle(title)
+            .navigationBarItems(trailing: Button {
+                UIPasteboard.general.string = content
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+            } label: {
+                Text(copied ? "已复制" : "复制")
+            })
+        }
+        .navigationViewStyle(.stack)
     }
 }
