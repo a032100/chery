@@ -129,14 +129,16 @@ struct CarHomeView: View {
         // 车辆切换
         for row in store.vehicleRows {
             let isSelected = row.vin == store.selectedVIN
-            buttons.append(.default(Text("\(isSelected ? "✓ " : "")切换车辆：\(row.label)"))) {
-                store.selectedVIN = row.vin
+            let vin = row.vin
+            let label = row.label
+            buttons.append(.default(Text("\(isSelected ? "✓ " : "")切换车辆：\(label)"), action: {
+                store.selectedVIN = vin
                 Task { await store.loadState() }
-            }
+            }))
         }
-        buttons.append(.default(Text("刷新车辆列表"))) { Task { await store.loadVehicles() } }
-        buttons.append(.default(Text("读取功能权限"))) { Task { await store.loadPermissions(); flashToast() } }
-        buttons.append(.default(Text("车辆检测"))) { runCmd(.vehicleInspection) }
+        buttons.append(.default(Text("刷新车辆列表"), action: { Task { await store.loadVehicles() } }))
+        buttons.append(.default(Text("读取功能权限"), action: { Task { await store.loadPermissions(); flashToast() } }))
+        buttons.append(.default(Text("车辆检测"), action: { runCmd(.vehicleInspection) }))
         buttons.append(.cancel())
         return buttons
     }
@@ -203,7 +205,7 @@ struct ControlGrid: View {
                         .padding(.leading, 2)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
                         ForEach(VehicleCommand.allCases.filter { $0.group == group }) { cmd in
-                            FunctionCell(icon: icon(for: cmd), tone: tone(for: cmd), name: cmd.rawValue, sub: "", on: false) {
+                            FunctionCell(icon: Self.icon(for: cmd), tone: Self.tone(for: cmd), name: cmd.rawValue, sub: "", on: false) {
                                 onCommand(cmd)
                                 flash()
                             }

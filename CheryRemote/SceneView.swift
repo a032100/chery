@@ -26,7 +26,7 @@ struct ScenePageView: View {
                   let arr = try? JSONDecoder().decode([CustomScene].self, from: d) else { return [] }
             return arr
         }
-        set {
+        nonmutating set {
             if let d = try? JSONEncoder().encode(newValue),
                let s = String(data: d, encoding: .utf8) { customScenesData = s }
         }
@@ -383,12 +383,12 @@ struct MineView: View {
             let vin = row.vin
             let label = row.label
             let selected = vin == store.selectedVIN
-            buttons.append(.default(Text("\(selected ? "✓ " : "")\(label)")) {
+            buttons.append(.default(Text("\(selected ? "✓ " : "")\(label)"), action: {
                 store.selectedVIN = vin
                 Task { await store.loadState() }
-            })
+            }))
         }
-        if buttons.isEmpty { buttons.append(.default(Text("暂无车辆，请先刷新"))) }
+        if buttons.isEmpty { buttons.append(.default(Text("暂无车辆，请先刷新"), action: {})) }
         buttons.append(.cancel())
         return buttons
     }
