@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CheryVehicleSDK
 
 // MARK: - 行程卡片页（结构化展示最近一次行程 + GPS 轨迹）
 struct TripSheet: View {
