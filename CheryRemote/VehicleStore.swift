@@ -584,9 +584,11 @@ final class VehicleStore: ObservableObject {
             if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let cur = obj["current"] as? [String: Any] {
                 if let t = cur["temperature_2m"] as? Double { weatherTemp = Int(t.rounded()) }
+                else if let t = cur["temperature_2m"] as? NSNumber { weatherTemp = Int(t.doubleValue.rounded()) }
                 else if let t = cur["temperature_2m"] as? Int { weatherTemp = t }
-                if let code = cur["weather_code"] as? Int { weatherCode = code }
-                weatherDesc = Self.weatherText(code)
+                if let c = cur["weather_code"] as? Int { weatherCode = c }
+                else if let c = cur["weather_code"] as? NSNumber { weatherCode = c.intValue }
+                weatherDesc = Self.weatherText(weatherCode)
                 let fmt = DateFormatter(); fmt.dateFormat = "HH:mm"
                 weatherUpdated = fmt.string(from: Date())
             }
