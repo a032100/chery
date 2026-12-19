@@ -79,6 +79,8 @@ struct CarHomeView: View {
             }
         }
         .onAppear {
+            store.loadCachedTrips()
+            Task { await store.loadWeather() }
             if !store.hasState && store.stateError.isEmpty && store.loggedIn {
                 Task { await store.loadState() }
             }
@@ -350,13 +352,18 @@ struct StatusPage: View {
         }
     }
 
+    @AppStorage("tyreWarnBar") private var tyreWarnBar: Double = 0
+
     private func tyre(_ pos: String, _ val: String, _ temp: String) -> some View {
-        VStack(spacing: 3) {
+        let num = Double(val)
+        let warn = tyreWarnBar > 0 && num != nil && num! < tyreWarnBar
+        return VStack(spacing: 3) {
             HStack(spacing: 3) {
-                Circle().fill(Color.green).frame(width: 5, height: 5)
+                Circle().fill(warn ? Color.orange : Color.green).frame(width: 5, height: 5)
                 Text(pos).font(.system(size: 9)).foregroundColor(p.textSecondary)
             }
             Text(val).font(.system(size: 17, weight: .heavy))
+                .foregroundColor(warn ? .orange : p.text)
             Text(temp).font(.system(size: 8)).foregroundColor(p.textSecondary)
         }.frame(maxWidth: .infinity).padding(.vertical, 12)
     }

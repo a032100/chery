@@ -75,16 +75,17 @@ struct ScenePageView: View {
                                       cmds: scene.commands.compactMap { VehicleCommand(rawValue: $0) })
                         }
 
-                        // 天气建议
+                        // 天气建议（实时）
                         HStack(spacing: 11) {
-                            Image(systemName: "thermometer.sun")
+                            Image(systemName: VehicleStore.weatherIcon(store.weatherCode))
                                 .font(.system(size: 18)).foregroundColor(Color(hex: "3f7bf0"))
                                 .frame(width: 40, height: 40).background(Color(hex: "d7e6ff")).cornerRadius(12)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("天气建议 5°C · 低温")
+                                Text("天气建议 \(store.weatherTemp.map { String($0) + "°C" } ?? "--°C") · \(store.weatherDesc)")
                                     .font(.system(size: 9, weight: .semibold)).foregroundColor(Color(hex: "3f7bf0"))
                                     .padding(.horizontal, 6).padding(.vertical, 2).background(Color(hex: "d7e6ff")).cornerRadius(8)
-                                Text("气温偏低，提前暖车除霜").font(.system(size: 12, weight: .bold))
+                                Text((store.weatherTemp ?? 20) <= 10 ? "气温偏低，提前暖车除霜" : "\(store.weatherCity)实时天气")
+                                    .font(.system(size: 12, weight: .bold))
                                 Text("一键执行：远程启动 → 开启空调 → 前挡除霜")
                                     .font(.system(size: 9)).foregroundColor(p.textSecondary).lineLimit(2)
                             }

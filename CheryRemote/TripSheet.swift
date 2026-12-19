@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import CheryVehicleSDK
 
-// MARK: - 行程卡片页（结构化展示最近一次行程 + GPS 轨迹）
+// MARK: - 行程卡片页（15 天列表 + 累计汇总 + 最近一次 GPS 轨迹）
 struct TripSheet: View {
     @EnvironmentObject var store: VehicleStore
     @Environment(\.colorScheme) private var scheme
@@ -17,7 +17,7 @@ struct TripSheet: View {
         return ""
     }
 
-    // 轨迹点：points 数组里每项的 lat / lon（兼容字符串和数字）
+    // 最近一次行程的轨迹点（用于最近一天的轨迹图）
     private var points: [(lat: Double, lon: Double)] {
         guard let j = store.lastTripDetailJSON else { return [] }
         let arr = j["points"].array ?? j.array ?? []
@@ -32,28 +32,54 @@ struct TripSheet: View {
         return out
     }
 
-    // 摘要字段（兼容截图里的 consumeTime/consumeTimeSum/distance/distanceSum）
-    private var consumeTime: String { txt(store.lastTripJSON, ["consumeTime", "duration", "time"]) }
-    private var consumeSum: String { txt(store.lastTripJSON, ["consumeTimeSum", "totalTime", "durationSum"]) }
-    private var distance: String { txt(store.lastTripJSON, ["distance", "mileage"]) }
-    private var distanceSum: String { txt(store.lastTripJSON, ["distanceSum", "totalMileage", "mileageSum"]) }
     private var endTime: String { txt(store.lastTripDetailJSON, ["endTime", "end_time", "time"]) }
-    private var detailMileage: String { txt(store.lastTripDetailJSON, ["mileage", "distance"]) }
+    private var hasData: Bool { !store.tripEntries.isEmpty || store.lastTripJSON != nil || store.lastTripDetailJSON != nil }
 
-    private var hasData: Bool { store.lastTripJSON != nil || store.lastTripDetailJSON != nil }
+    // 最近 15 天日期键（含今天，从新到旧）
+    private var last15DayKeys: [String] {
+        let fmt = DateFormatter(); fmt.dateFormat = "yyyy-MM-dd"
+        let cal = Calendar.current
+        return (0..<15).compactMap { i in
+            guard let d = cal.date(byAdding: .day, value: -i, to: Date()) else { return nil }
+            return fmt.string(from: d)
+        }
+    }
+
+    private func entry(for day: String) -> TripEntry? { store.tripEntries.first { $0.dayKey == day } }
 
     var body: some View {
         NavigationView {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
-                    if hasData {
-                        summaryCard
-                        if !points.isEmpty { trackCard }
+                    summaryCard
+
+                    // 15 天列表
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Image(systemName: "calendar").font(.system(size: 13, weight: .bold)).foregroundColor(p.blue)
+                            Text("最近 15 天行程").font(.system(size: 13, weight: .heavy))
+                            Spacer()
+                            Text("已记录 \(store.tripEntries.count) 天").font(.system(size: 10)).foregroundColor(p.textSecondary)
+                        }
+                        Text("行程由车辆服务器返回后按天本地累积；服务端仅提供最近一次行程，历史天需App在运行期间持续记录才会逐步补齐。")
+                            .font(.system(size: 9)).foregroundColor(p.textSecondary).fixedSize(horizontal: false, vertical: true)
+
+                        ForEach(last15DayKeys, id: \.self) { day in
+                            dayRow(day)
+                        }
+                    }
+                    .padding(14)
+                    .background(p.card).cornerRadius(16)
+                    .shadow(color: p.cardShadow, radius: 8, x: 0, y: 4)
+
+                    // 最近一次轨迹（仅最新有坐标的行程）
+                    if !points.isEmpty {
+                        trackCard
                         detailCard
                         amapButton
-                    } else {
-                        emptyView
                     }
+
+                    if !hasData { emptyHint }
 
                     // 原始数据（可折叠，便于诊断）
                     DisclosureGroup(isExpanded: $showRaw) {
@@ -77,29 +103,33 @@ struct TripSheet: View {
             } label: { Text("复制") })
         }
         .navigationViewStyle(.stack)
+        .onAppear { store.loadCachedTrips() }
     }
 
-    // 最近行程摘要
+    // 累计汇总
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: "car.fill").font(.system(size: 14, weight: .bold))
-                Text("最近一次行程").font(.system(size: 14, weight: .heavy))
+                Image(systemName: "chart.bar.fill").font(.system(size: 14, weight: .bold))
+                Text("行程汇总").font(.system(size: 14, weight: .heavy))
                 Spacer()
                 if !endTime.isEmpty {
-                    Text(endTime).font(.system(size: 10)).foregroundColor(p.textSecondary)
+                    Text("最近 " + String(endTime.prefix(10))).font(.system(size: 10)).foregroundColor(p.textSecondary)
                 }
             }
             HStack(spacing: 0) {
-                stat(value: cleanNum(distance.isEmpty ? detailMileage : distance), unit: "km", label: "本次里程", tone: "blue")
+                stat(value: store.tripTotalDistance > 0 ? String(format: "%.1f", store.tripTotalDistance) : "—",
+                     unit: "km", label: "累计里程", tone: "blue")
                 sep
-                stat(value: cleanNum(consumeTime), unit: "", label: "行驶时长", tone: "green")
+                stat(value: store.tripTotalDurationText.isEmpty ? "—" : store.tripTotalDurationText,
+                     unit: "", label: "累计时长", tone: "green")
             }
             Divider().background(p.divider)
             HStack(spacing: 0) {
-                stat(value: cleanNum(distanceSum), unit: "km", label: "累计里程", tone: "orange")
+                stat(value: "\(store.tripEntries.count)", unit: "天", label: "已记录行程", tone: "orange")
                 sep
-                stat(value: cleanNum(consumeSum), unit: "", label: "累计时长", tone: "purple")
+                stat(value: store.tripEntries.isEmpty ? "—" : String(format: "%.0f", store.tripEntries.reduce(0) { $0 + $1.distanceKm }),
+                     unit: "km", label: "本地累计里程", tone: "purple")
             }
         }
         .padding(16)
@@ -111,20 +141,63 @@ struct TripSheet: View {
         let c = p.tone(tone).1
         return VStack(spacing: 3) {
             HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(value.isEmpty ? "—" : value).font(.system(size: 22, weight: .heavy)).foregroundColor(c)
-                if !unit.isEmpty { Text(unit).font(.system(size: 11, weight: .semibold)).foregroundColor(c) }
+                Text(value).font(.system(size: 20, weight: .heavy)).foregroundColor(c).lineLimit(1)
+                if !unit.isEmpty { Text(unit).font(.system(size: 10, weight: .semibold)).foregroundColor(c) }
             }
             Text(label).font(.system(size: 10)).foregroundColor(p.textSecondary)
         }.frame(maxWidth: .infinity)
     }
-    private var sep: some View { Rectangle().fill(p.divider).frame(width: 1, height: 34) }
+    private var sep: some View { Rectangle().fill(p.divider).frame(width: 1, height: 32) }
 
-    // GPS 轨迹示意图（纯 SwiftUI 绘制，缩放到画布内）
+    // 单日行
+    private func dayRow(_ day: String) -> some View {
+        let e = entry(for: day)
+        let isToday = day == last15DayKeys.first
+        return HStack(spacing: 10) {
+            VStack(spacing: 2) {
+                Text(dayDisplay(day)).font(.system(size: 13, weight: .bold)).foregroundColor(e == nil ? p.textSecondary : p.text)
+                Text(isToday ? "今天" : weekday(day)).font(.system(size: 9)).foregroundColor(p.textSecondary)
+            }.frame(width: 46)
+            Rectangle().fill(e == nil ? p.divider : p.blue).frame(width: 3).cornerRadius(1.5)
+            if let e = e {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(format: "%.1f km", e.distanceKm)).font(.system(size: 13, weight: .heavy))
+                    Text("\(e.startTime) 出发 · \(formatDur(e.durationMin))").font(.system(size: 9)).foregroundColor(p.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 11)).foregroundColor(p.textSecondary)
+            } else {
+                Text("当日无行程记录").font(.system(size: 11)).foregroundColor(p.textSecondary)
+                Spacer()
+            }
+        }
+        .padding(.vertical, 9).padding(.horizontal, 4)
+    }
+
+    private func dayDisplay(_ day: String) -> String {
+        let parts = day.split(separator: "-")
+        guard parts.count == 3 else { return day }
+        return "\(parts[1])/\(parts[2])"
+    }
+    private func weekday(_ day: String) -> String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: day) else { return "" }
+        let names = ["周日","周一","周二","周三","周四","周五","周六"]
+        let cal = Calendar.current
+        return names[cal.component(.weekday, from: d) - 1]
+    }
+    private func formatDur(_ min: Double) -> String {
+        if min <= 0 { return "时长未知" }
+        let h = Int(min) / 60, m = Int(min) % 60
+        return h > 0 ? "\(h)小时\(m)分" : "\(m)分钟"
+    }
+
+    // GPS 轨迹示意图
     private var trackCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "map.fill").font(.system(size: 13, weight: .bold)).foregroundColor(p.blue)
-                Text("行驶轨迹").font(.system(size: 13, weight: .heavy))
+                Text("最近一次行程轨迹").font(.system(size: 13, weight: .heavy))
                 Spacer()
                 Text("\(points.count) 个定位点").font(.system(size: 10)).foregroundColor(p.textSecondary)
             }
@@ -144,9 +217,8 @@ struct TripSheet: View {
 
     private var detailCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("行程详情").font(.system(size: 13, weight: .heavy))
+            Text("最近行程详情").font(.system(size: 13, weight: .heavy))
             if !endTime.isEmpty { row(icon: "clock", title: "结束时间", value: endTime) }
-            if !detailMileage.isEmpty { row(icon: "ruler", title: "行驶里程", value: cleanNum(detailMileage) + " km") }
             if !points.isEmpty {
                 let first = points.first!
                 let last = points.last!
@@ -187,18 +259,14 @@ struct TripSheet: View {
         }.buttonStyle(.plain)
     }
 
-    private var emptyView: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "book.closed").font(.system(size: 40)).foregroundColor(p.textSecondary)
-            Text("暂无行程数据").font(.system(size: 14, weight: .bold))
-            Text("点「行程记录」后服务器返回为空，可展开下方原始数据查看原因").font(.system(size: 11)).foregroundColor(p.textSecondary).multilineTextAlignment(.center)
+    private var emptyHint: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "book.closed").font(.system(size: 34)).foregroundColor(p.textSecondary)
+            Text("暂无行程数据").font(.system(size: 13, weight: .bold))
+            Text("点「行程记录」读取服务器最近行程；每次读取都会把真实行程按天存下来，逐步凑齐 15 天。")
+                .font(.system(size: 11)).foregroundColor(p.textSecondary).multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 50)
-    }
-
-    // 去掉时长里的多余空格，数字保留
-    private func cleanNum(_ s: String) -> String {
-        s.trimmingCharacters(in: .whitespacesAndNewlines)
+        .frame(maxWidth: .infinity).padding(.vertical, 30)
     }
 }
 

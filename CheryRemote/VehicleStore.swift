@@ -86,6 +86,58 @@ struct VehicleRow: Identifiable, Hashable {
     var id: String { vin }
 }
 
+// MARK: - 单条行程（本地累积，用于拼 15 天列表）
+struct TripEntry: Codable, Identifiable, Hashable {
+    var id: String { dayKey + "_" + (startTime.isEmpty ? start : startTime) }
+    var dayKey: String      // yyyy-MM-dd
+    var start: String       // 原始开始时间
+    var startTime: String   // 标准化 HH:mm
+    var distanceKm: Double
+    var durationMin: Double
+    var endLat: Double?
+    var endLon: Double?
+}
+
+// MARK: - 行程本地存储（按 VIN 分组，只保留最近 15 天）
+final class TripHistoryStore {
+    static let shared = TripHistoryStore()
+    private let key = "tripHistoryByVIN"
+    private let maxDays = 15
+
+    func load(vin: String) -> [TripEntry] {
+        guard let d = UserDefaults.standard.data(forKey: key),
+              let all = try? JSONDecoder().decode([String: [TripEntry]].self, from: d),
+              let list = all[vin] else { return [] }
+        return list
+    }
+    func save(vin: String, list: [TripEntry]) {
+        var all: [String: [TripEntry]] = (try? JSONDecoder().decode([String: [TripEntry]].self,
+            from: UserDefaults.standard.data(forKey: key) ?? Data())) ?? [:]
+        all[vin] = Array(list.suffix(maxDays))
+        if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: key) }
+    }
+    /// 把一次行程并入历史：同一天+同一开始时间视为同一条，更新之
+    func upsert(vin: String, entry: TripEntry) {
+        var list = load(vin: vin)
+        if let idx = list.firstIndex(where: { $0.dayKey == entry.dayKey && $0.start == entry.start }) {
+            list[idx] = entry
+        } else {
+            list.append(entry)
+        }
+        list.sort { a, b in
+            if a.dayKey != b.dayKey { return a.dayKey > b.dayKey }
+            return a.start > b.start
+        }
+        // 只留最近 15 个不同日期
+        var seen = Set<String>(); var kept: [TripEntry] = []
+        for e in list where seen.insert(e.dayKey).inserted {
+            kept.append(e)
+            if seen.count >= maxDays { break }
+        }
+        save(vin: vin, list: kept)
+    }
+}
+
 // MARK: - 状态仓库
 @MainActor
 final class VehicleStore: ObservableObject {
@@ -371,6 +423,20 @@ final class VehicleStore: ObservableObject {
     @Published var featuresText = "尚未读取权限"
     @Published var permissionJSON: JSON? = nil
 
+    // MARK: 15 天行程列表（本地累积 + 服务端最近一次）
+    @Published var tripEntries: [TripEntry] = []
+    @Published var tripTotalDistance: Double = 0     // 服务端累计里程（distanceSum）
+    @Published var tripTotalDurationText = ""        // 服务端累计时长（consumeTimeSum）
+
+    // MARK: 实时天气（Open-Meteo，免 key）
+    @Published var weatherTemp: Int? = nil
+    @Published var weatherCode: Int = 0
+    @Published var weatherDesc = "天气"
+    @Published var weatherCity = UserDefaults.standard.string(forKey: "weatherCity") ?? "太原"
+    @Published var weatherLat = UserDefaults.standard.double(forKey: "weatherLat") == 0 ? 37.87 : UserDefaults.standard.double(forKey: "weatherLat")
+    @Published var weatherLon = UserDefaults.standard.double(forKey: "weatherLon") == 0 ? 112.55 : UserDefaults.standard.double(forKey: "weatherLon")
+    @Published var weatherUpdated = ""
+
     /// 读取行程记录：不同平台开放的接口不同，逐个尝试，凡有数据就展示
     func loadTripRecords() async {
         guard !selectedVIN.isEmpty else { status = "请先选择车辆"; return }
@@ -445,9 +511,120 @@ final class VehicleStore: ObservableObject {
             }
         } catch { blocks.append("【行程开关状态】" + describe(error)) }
 
+        // 解析累计汇总（服务端返回的 distanceSum / consumeTimeSum）
+        if let sum = lastTripJSON {
+            func num(_ key: String) -> Double {
+                let t = sum[key].text
+                if let d = Double(t) { return d }
+                if let r = t.range(of: #"[0-9]+(?:\.[0-9]+)?"#, options: .regularExpression),
+                   let d = Double(t[r]) { return d }
+                return 0
+            }
+            tripTotalDistance = num("distanceSum")
+            tripTotalDurationText = sum["consumeTimeSum"].text
+        }
+
+        // 把最近一次行程并入本地 15 天历史（同一条去重）
+        if let detail = lastTripDetailJSON, let last = lastTripJSON {
+            let endTime = detail["endTime"].text          // "2026-12-19 16:56:15"
+            let mileage = detail["mileage"].text.isEmpty ? last["distance"].text : detail["mileage"].text
+            var dist = Double(mileage) ?? 0
+            if dist == 0, let r = mileage.range(of: #"[0-9]+(?:\.[0-9]+)?"#, options: .regularExpression) {
+                dist = Double(mileage[r]) ?? 0
+            }
+            // 时长：最近一次 consumeTime（如 "3分钟"）
+            let durText = last["consumeTime"].text
+            var durMin: Double = 0
+            if let r = durText.range(of: #"[0-9]+(?:\.[0-9]+)?"#, options: .regularExpression),
+               let n = Double(durText[r]) {
+                durMin = durText.contains("小时") ? n * 60 : n
+            }
+            // 结束坐标
+            var eLat: Double? = nil, eLon: Double? = nil
+            if let arr = detail["points"].array, let p = arr.last {
+                eLat = Double(p["lat"].text); eLon = Double(p["lon"].text)
+            }
+            // 从 endTime 取日期和时分
+            let dayKey = String(endTime.prefix(10))
+            let startTime = endTime.count >= 16 ? String(endTime.dropFirst(11).prefix(5)) : ""
+            if !dayKey.isEmpty, dayKey.count == 10 {
+                let entry = TripEntry(dayKey: dayKey, start: startTime, startTime: startTime,
+                                      distanceKm: dist, durationMin: durMin, endLat: eLat, endLon: eLon)
+                TripHistoryStore.shared.upsert(vin: vin, entry: entry)
+            }
+        }
+        tripEntries = TripHistoryStore.shared.load(vin: vin)
         tripJSON = nil
         tripRecordsText = blocks.joined(separator: "\n\n")
         status = gotAny ? "行程数据已读取" : "四个行程接口均未取到数据（见详情）"
+    }
+
+    /// 加载本地已累积的行程（不触发网络）
+    func loadCachedTrips() {
+        guard !selectedVIN.isEmpty else { return }
+        tripEntries = TripHistoryStore.shared.load(vin: selectedVIN)
+    }
+
+    // MARK: 实时天气
+    func setWeatherCity(_ name: String, lat: Double, lon: Double) {
+        weatherCity = name
+        weatherLat = lat
+        weatherLon = lon
+        UserDefaults.standard.set(name, forKey: "weatherCity")
+        UserDefaults.standard.set(lat, forKey: "weatherLat")
+        UserDefaults.standard.set(lon, forKey: "weatherLon")
+        Task { await loadWeather() }
+    }
+
+    func loadWeather() async {
+        let lat = weatherLat, lon = weatherLon
+        guard let url = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,weather_code&timezone=Asia%2FShanghai") else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let cur = obj["current"] as? [String: Any] {
+                if let t = cur["temperature_2m"] as? Double { weatherTemp = Int(t.rounded()) }
+                else if let t = cur["temperature_2m"] as? Int { weatherTemp = t }
+                if let code = cur["weather_code"] as? Int { weatherCode = code }
+                weatherDesc = Self.weatherText(code)
+                let fmt = DateFormatter(); fmt.dateFormat = "HH:mm"
+                weatherUpdated = fmt.string(from: Date())
+            }
+        } catch {
+            // 天气失败不影响主功能，保留上次值
+            if weatherUpdated.isEmpty { weatherDesc = "天气暂不可用" }
+        }
+    }
+
+    static func weatherText(_ code: Int) -> String {
+        switch code {
+        case 0: return "晴朗"
+        case 1: return "少云"
+        case 2: return "多云"
+        case 3: return "阴天"
+        case 45, 48: return "有雾"
+        case 51...57: return "毛毛雨"
+        case 61...67: return "下雨"
+        case 71...77: return "下雪"
+        case 80...82: return "阵雨"
+        case 85, 86: return "阵雪"
+        case 95, 96, 99: return "雷雨"
+        default: return "多云"
+        }
+    }
+    static func weatherIcon(_ code: Int) -> String {
+        switch code {
+        case 0, 1: return "sun.max.fill"
+        case 2: return "cloud.sun.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51...57: return "cloud.drizzle.fill"
+        case 61...67: return "cloud.rain.fill"
+        case 71...77, 85, 86: return "cloud.snow.fill"
+        case 80...82: return "cloud.sun.rain.fill"
+        case 95, 96, 99: return "cloud.bolt.rain.fill"
+        default: return "cloud.sun.fill"
+        }
     }
 
     /// 读取最近一次行程摘要
