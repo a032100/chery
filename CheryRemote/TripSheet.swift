@@ -128,7 +128,7 @@ struct TripSheet: View {
                 Spacer()
                 Text("\(points.count) 个定位点").font(.system(size: 10)).foregroundColor(p.textSecondary)
             }
-            TrackPath(points: points, line: p.blue, start: p.green, end: p.warning)
+            TrackPath(points: points, lineColor: p.blue, startColor: p.green, endColor: p.warning)
                 .frame(height: 190)
                 .background(scheme == .dark ? Color(hex: "0f1a2c") : Color(hex: "eef4fb"))
                 .cornerRadius(12)
@@ -205,51 +205,60 @@ struct TripSheet: View {
 // MARK: - 轨迹绘制（把经纬度映射到画布）
 struct TrackPath: View {
     let points: [(lat: Double, lon: Double)]
-    let line: Color
-    let start: Color
-    let end: Color
+    let lineColor: Color
+    let startColor: Color
+    let endColor: Color
+
+    // 把经纬度数组映射到画布坐标，抽成静态函数避免闭包内类型推断过重
+    private static func mapped(_ points: [(lat: Double, lon: Double)], w: CGFloat, h: CGFloat) -> [CGPoint] {
+        guard points.count >= 2 else { return [] }
+        let lats = points.map { $0.lat }
+        let lons = points.map { $0.lon }
+        let minLa = lats.min() ?? 0, maxLa = lats.max() ?? 0
+        let minLo = lons.min() ?? 0, maxLo = lons.max() ?? 0
+        let spanLa = max(maxLa - minLa, 0.00001)
+        let spanLo = max(maxLo - minLo, 0.00001)
+        let pad: CGFloat = 22
+        return points.map { pt in
+            let x = pad + CGFloat((pt.lon - minLo) / spanLo) * (w - pad * 2)
+            let y = h - pad - CGFloat((pt.lat - minLa) / spanLa) * (h - pad * 2)
+            return CGPoint(x: x, y: y)
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            if points.count >= 2 {
-                let lats = points.map { $0.lat }
-                let lons = points.map { $0.lon }
-                let minLa = lats.min()!, maxLa = lats.max()!
-                let minLo = lons.min()!, maxLo = lons.max()!
-                let spanLa = max(maxLa - minLa, 0.00001)
-                let spanLo = max(maxLo - minLo, 0.00001)
-                let pad: CGFloat = 22
-                func xy(_ p: (lat: Double, lon: Double)) -> CGPoint {
-                    let x = pad + CGFloat((p.lon - minLo) / spanLo) * (w - pad * 2)
-                    let y = h - pad - CGFloat((p.lat - minLa) / spanLa) * (h - pad * 2)
-                    return CGPoint(x: x, y: y)
-                }
-                let pts = points.map(xy)
-                ZStack {
-                    // 网格底纹
+            ZStack {
+                if points.count >= 2 {
+                    let w = geo.size.width
+                    let h = geo.size.height
+                    let pts = TrackPath.mapped(points, w: w, h: h)
+
                     Path { path in
                         for i in 1..<4 {
                             let x = w / 4 * CGFloat(i)
-                            path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: h))
+                            path.move(to: CGPoint(x: x, y: 0))
+                            path.addLine(to: CGPoint(x: x, y: h))
                             let y = h / 4 * CGFloat(i)
-                            path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: w, y: y))
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: w, y: y))
                         }
                     }.stroke(Color.gray.opacity(0.12))
 
-                    // 轨迹线
                     Path { path in
-                        path.move(to: pts[0])
-                        for pt in pts.dropFirst() { path.addLine(to: pt) }
-                    }.stroke(line.opacity(0.85), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                        if let first = pts.first {
+                            path.move(to: first)
+                            for pt in pts.dropFirst() { path.addLine(to: pt) }
+                        }
+                    }.stroke(lineColor.opacity(0.85), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
 
-                    // 起点 / 终点
-                    Circle().fill(start).frame(width: 12, height: 12).position(pts[0])
-                    Circle().fill(end).frame(width: 12, height: 12).position(pts[pts.count - 1])
+                    if let first = pts.first, let last = pts.last {
+                        Circle().fill(startColor).frame(width: 12, height: 12).position(first)
+                        Circle().fill(endColor).frame(width: 12, height: 12).position(last)
+                    }
+                } else {
+                    Text("轨迹点不足").font(.system(size: 11)).foregroundColor(.gray)
                 }
-            } else {
-                Text("轨迹点不足").font(.system(size: 11)).foregroundColor(.gray)
             }
         }
     }
