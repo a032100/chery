@@ -364,6 +364,9 @@ final class VehicleStore: ObservableObject {
     @Published var tripRecordsText = "尚未读取行程"
     @Published var tripJSON: JSON? = nil
     @Published var lastTripText = "尚未读取行程"
+    /// 结构化行程数据（供行程卡片页展示）
+    @Published var lastTripJSON: JSON? = nil
+    @Published var lastTripDetailJSON: JSON? = nil
     @Published var locationText = "尚未刷新位置"
     @Published var featuresText = "尚未读取权限"
     @Published var permissionJSON: JSON? = nil
@@ -410,24 +413,24 @@ final class VehicleStore: ObservableObject {
         } catch { blocks.append("【行程列表】" + describe(error)) }
 
         // 2) 最近一次行程（DTSP 等平台可用）
+        lastTripJSON = nil
         do {
             let v = try await c.lastTrip(vin: vin)
             let txt = pretty(v)
+            blocks.append("【最近一次行程】\n" + txt)
             if !txt.isEmpty && txt != "{}" && txt != "[]" {
-                blocks.append("【最近一次行程】\n" + txt); gotAny = true
-            } else {
-                blocks.append("【最近一次行程】服务器返回空")
+                lastTripJSON = v; gotAny = true
             }
         } catch { blocks.append("【最近一次行程】" + describe(error)) }
 
-        // 3) 最近一次行程详情
+        // 3) 最近一次行程详情（含 GPS 轨迹点）
+        lastTripDetailJSON = nil
         do {
             let v = try await c.lastTripDetail(vin: vin)
             let txt = pretty(v)
+            blocks.append("【行程详情】\n" + txt)
             if !txt.isEmpty && txt != "{}" && txt != "[]" {
-                blocks.append("【行程详情】\n" + txt); gotAny = true
-            } else {
-                blocks.append("【行程详情】服务器返回空")
+                lastTripDetailJSON = v; gotAny = true
             }
         } catch { blocks.append("【行程详情】" + describe(error)) }
 

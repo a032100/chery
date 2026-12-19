@@ -118,7 +118,7 @@ struct ScenePageView: View {
             }
         }
         .sheet(isPresented: $showTrip) {
-            SceneDataSheet(title: "行程记录", content: store.tripRecordsText)
+            TripSheet()
         }
         .sheet(isPresented: $showLocation) {
             SceneDataSheet(title: "停车位置 / 车辆定位", content: store.locationText)
