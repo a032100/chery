@@ -301,9 +301,11 @@ struct StatusPage: View {
     @Environment(\.colorScheme) private var scheme
     private var p: Palette { Palette(scheme: scheme) }
 
-    private func tyreVal(_ keys: [String]) -> String {
-        guard let s = store.stateJSON, let v = tyreBar(s, keys: keys) else { return "—" }
-        return String(format: "%.1f", v)
+    private func tyreVal(_ keys: [String], hints: [String] = []) -> String {
+        guard let s = store.stateJSON else { return "—" }
+        if let v = tyreBar(s, keys: keys) { return String(format: "%.1f", v) }
+        if !hints.isEmpty, let v = deepTyreBar(s, hints: hints) { return String(format: "%.1f", v) }
+        return "—"
     }
     private func textVal(_ keys: [String]) -> String {
         guard let s = store.stateJSON else { return "—" }
@@ -332,12 +334,12 @@ struct StatusPage: View {
             .padding(11).background(p.card).cornerRadius(14)
             .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
 
-            // 四轮胎压（真实字段，读不到显示 —）
+            // 四轮胎压：按 SDK VehicleHealth spec 的多平台字段全量兜底
             HStack(spacing: 0) {
-                tyre("左前", tyreVal(["lFrontTyre", "lfbfPsi", "leftFrontTirePressure"]), textVal(["lFrontTyreTemp", "leftFrontTireTemperature"]) + "°")
-                tyre("右前", tyreVal(["rFrontTyre", "rhbfPsi", "rightFrontTirePressure"]), textVal(["rFrontTyreTemp", "rightFrontTireTemperature"]) + "°")
-                tyre("左后", tyreVal(["lRearTyre", "lfatPsi", "leftRearTirePressure"]), textVal(["lRearTyreTemp", "leftBackTireTemperature"]) + "°")
-                tyre("右后", tyreVal(["rRearTyre", "rhatPsi", "rightRearTirePressure"]), textVal(["rRearTyreTemp", "rightBackTireTemperature"]) + "°")
+                tyre("左前", tyreVal(["leftFrontTyrekPa", "lFrontTyre", "lfbfPsi", "leftFrontTirePressure"], hints: ["leftfronttyre", "lfronttyre", "lfbf", "frontlefttire", "front_left_tire"]), textVal(["lFrontTyreTemp", "leftFrontTireTemperature"]) + "°")
+                tyre("右前", tyreVal(["rightFrontTyrekPa", "rFrontTyre", "rhbfPsi", "rightFrontTirePressure"], hints: ["rightfronttyre", "rfronttyre", "rhbf", "frontrighttire", "front_right_tire"]), textVal(["rFrontTyreTemp", "rightFrontTireTemperature"]) + "°")
+                tyre("左后", tyreVal(["leftRearTyrekPa", "lRearTyre", "lfatPsi", "leftRearTirePressure"], hints: ["leftreartyre", "lreartyre", "lfat", "rearlefttire", "rear_left_tire"]), textVal(["lRearTyreTemp", "leftBackTireTemperature"]) + "°")
+                tyre("右后", tyreVal(["rightRearTyrekPa", "rRearTyre", "rhatPsi", "rightRearTirePressure"], hints: ["rightreartyre", "rreartyre", "rhat", "rearrighttire", "rear_right_tire"]), textVal(["rRearTyreTemp", "rightBackTireTemperature"]) + "°")
             }
             .background(p.card).cornerRadius(14)
             .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)

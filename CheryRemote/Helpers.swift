@@ -115,10 +115,57 @@ func odometerKm(_ state: JSON) -> Double? {
     pickNum(state, keys: ["mileage", "odometer", "drivMileage", "totalMileage", "mileageTotal", "accumulatedMileage"])
 }
 
-// 胎压：部分平台返回 250 表示 2.5bar，归一到 bar
+// JSON 单值转数字（兼容字符串带单位）
+func jsonNum(_ v: JSON) -> Double? {
+    switch v {
+    case .number(let n): return n.isFinite ? n : nil
+    case .string(let s):
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let d = Double(t) { return d }
+        if let r = t.range(of: #"[0-9]+(?:\.[0-9]+)?"#, options: .regularExpression),
+           let d = Double(t[r]) { return d }
+        return nil
+    default: return nil
+    }
+}
+
+// 胎压：兼容 kPa(250→2.5bar)、bar(2.5)、字符串带单位("250 kPa")
 func tyreBar(_ state: JSON, keys: [String]) -> Double? {
-    guard let v = pickNum(state, keys: keys) else { return nil }
-    return v > 10 ? v / 100 : v
+    for k in keys {
+        guard let n = jsonNum(state[k]), n >= 0,
+              ![65535, 4294967295, 281474976710655].contains(n) else { continue }
+        return n > 10 ? n / 100 : n
+    }
+    return nil
+}
+
+// 深度扫描车况所有层级的胎压字段（不同车型固件字段名可能不同）
+func deepTyreBar(_ state: JSON, hints: [String]) -> Double? {
+    func matched(_ key: String) -> Bool {
+        let l = key.lowercased()
+        let pos = hints.contains { h in l.contains(h.lowercased()) }
+        let press = l.contains("tyre") || l.contains("tire") || l.contains("pressure")
+        let exclude = l.contains("temp") || l.contains("call") || l.contains("alarm")
+                   || l.contains("warn") || l.contains("low") || l.contains("unit")
+        return pos && press && !exclude
+    }
+    func walk(_ j: JSON) -> Double? {
+        switch j {
+        case .object(let o):
+            for (k, v) in o where matched(k) {
+                if let n = jsonNum(v), n > 0, n < 1000,
+                   ![65535, 4294967295, 281474976710655].contains(n) {
+                    return n > 10 ? n / 100 : n
+                }
+            }
+            for (_, v) in o { if let f = walk(v) { return f } }
+        case .array(let a):
+            for v in a { if let f = walk(v) { return f } }
+        default: break
+        }
+        return nil
+    }
+    return walk(state)
 }
 
 // 把 SDK 的 JSON 转成可读字符串

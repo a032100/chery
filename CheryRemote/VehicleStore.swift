@@ -368,30 +368,83 @@ final class VehicleStore: ObservableObject {
     @Published var featuresText = "尚未读取权限"
     @Published var permissionJSON: JSON? = nil
 
-    /// 读取行程记录（奇瑞账号下该车的行程）
+    /// 读取行程记录：不同平台开放的接口不同，逐个尝试，凡有数据就展示
     func loadTripRecords() async {
         guard !selectedVIN.isEmpty else { status = "请先选择车辆"; return }
         isBusy = true
         defer { isBusy = false }
-        do {
-            let value: JSON
-            switch brand {
-            case .chery, .qq:
-                guard let c = chery else { status = "请先登录"; return }
-                value = try await c.tripRecords(vin: selectedVIN)
-            case .zhiyun:
-                guard let z = zhiyun else { status = "请先登录"; return }
-                value = try await z.tripRecords(vin: selectedVIN)
-            case .jetour:
-                status = "捷途暂不支持行程记录查询"; return
+
+        if brand == .zhiyun {
+            guard let z = zhiyun else { status = "请先登录"; return }
+            do {
+                let value = try await z.tripRecords(vin: selectedVIN)
+                tripJSON = value
+                tripRecordsText = pretty(value)
+                status = "行程记录已读取"
+            } catch {
+                tripRecordsText = "读取失败：" + describe(error)
+                status = "读取行程失败：" + describe(error)
             }
-            tripJSON = value
-            tripRecordsText = pretty(value)
-            status = "行程记录已读取"
-        } catch {
-            tripRecordsText = "读取失败：" + describe(error)
-            status = "读取行程失败：" + describe(error)
+            return
         }
+        if brand == .jetour {
+            status = "捷途暂不支持行程记录查询"
+            tripRecordsText = "捷途暂不支持行程记录查询"
+            return
+        }
+
+        guard let c = chery else { status = "请先登录"; return }
+        let vin = selectedVIN
+        var blocks: [String] = []
+        var gotAny = false
+
+        // 1) 完整行程列表（NTSP 老平台）
+        do {
+            let v = try await c.tripRecords(vin: vin)
+            let txt = pretty(v)
+            if !txt.isEmpty && txt != "{}" && txt != "[]" {
+                blocks.append("【行程列表】\n" + txt); gotAny = true
+            } else {
+                blocks.append("【行程列表】服务器返回空")
+            }
+        } catch { blocks.append("【行程列表】" + describe(error)) }
+
+        // 2) 最近一次行程（DTSP 等平台可用）
+        do {
+            let v = try await c.lastTrip(vin: vin)
+            let txt = pretty(v)
+            if !txt.isEmpty && txt != "{}" && txt != "[]" {
+                blocks.append("【最近一次行程】\n" + txt); gotAny = true
+            } else {
+                blocks.append("【最近一次行程】服务器返回空")
+            }
+        } catch { blocks.append("【最近一次行程】" + describe(error)) }
+
+        // 3) 最近一次行程详情
+        do {
+            let v = try await c.lastTripDetail(vin: vin)
+            let txt = pretty(v)
+            if !txt.isEmpty && txt != "{}" && txt != "[]" {
+                blocks.append("【行程详情】\n" + txt); gotAny = true
+            } else {
+                blocks.append("【行程详情】服务器返回空")
+            }
+        } catch { blocks.append("【行程详情】" + describe(error)) }
+
+        // 4) 行程记录开关状态
+        do {
+            let v = try await c.tripRecordState(vin: vin)
+            let txt = pretty(v)
+            if !txt.isEmpty && txt != "{}" && txt != "[]" {
+                blocks.append("【行程开关状态】\n" + txt); gotAny = true
+            } else {
+                blocks.append("【行程开关状态】服务器返回空")
+            }
+        } catch { blocks.append("【行程开关状态】" + describe(error)) }
+
+        tripJSON = nil
+        tripRecordsText = blocks.joined(separator: "\n\n")
+        status = gotAny ? "行程数据已读取" : "四个行程接口均未取到数据（见详情）"
     }
 
     /// 读取最近一次行程摘要
