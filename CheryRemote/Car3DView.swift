@@ -54,7 +54,6 @@ struct Car3DConfig {
 // MARK: - 程序化构建 SUV 场景
 func buildCarScene(_ config: Car3DConfig) -> SCNScene {
     let scene = SCNScene()
-    scene.background = nil
 
     // 相机
     let camera = SCNCamera()
@@ -73,48 +72,45 @@ func buildCarScene(_ config: Car3DConfig) -> SCNScene {
     let fill = SCNLight(); fill.type = .directional; fill.intensity = 450
     let fillNode = SCNNode(); fillNode.light = fill; fillNode.position = SCNVector3(-6, 4, -5); scene.rootNode.addChildNode(fillNode)
 
-    // 自定义模型优先（.usdz/.scn 直接加载；.obj 经 ModelIO 转换）
-    if !config.modelFile.isEmpty, let url = Car3DStorage.url(for: config.modelFile) {
-        let custom: SCNScene?
-        if url.pathExtension.lowercased() == "obj" {
-            let asset = MDLAsset(url: url)
-            custom = try? SCNScene(mdlAsset: asset)
-        } else {
-            custom = try? SCNScene(url: url)
-        }
-        if let custom = custom {
+    // 自定义模型优先（.usdz/.scn/.obj 由 SceneKit 加载，加载失败自动回退内置车模）
+    if !config.modelFile.isEmpty, let url = Car3DStorage.url(for: config.modelFile),
+       let custom = try? SCNScene(url: url) {
             let holder = SCNNode()
             for child in custom.rootNode.childNodes { holder.addChildNode(child.clone()) }
             let (bmin, bmax) = holder.boundingBox
-            let dx = bmax.x - bmin.x, dy = bmax.y - bmin.y, dz = bmax.z - bmin.z
-            let m = Swift.max(dx, dy, dz, 0.001)
+            let dx = bmax.x - bmin.x
+            let dy = bmax.y - bmin.y
+            let dz = bmax.z - bmin.z
+            let m = Swift.max(Swift.max(dx, dy), Swift.max(dz, 0.001))
             let s = CGFloat(4.6 / m)
             holder.scale = SCNVector3(s, s, s)
-            holder.position = SCNVector3(-(bmin.x + bmax.x) / 2 * s, -(bmin.y + bmax.y) / 2 * s + 0.55, -(bmin.z + bmax.z) / 2 * s)
-            scene.rootNode.addChildNode(holder)
-            return scene
-        }
+            let cx = -(bmin.x + bmax.x) / 2 * s
+            let cy = -(bmin.y + bmax.y) / 2 * s + 0.55
+            let cz = -(bmin.z + bmax.z) / 2 * s
+            holder.position = SCNVector3(cx, cy, cz)
+        scene.rootNode.addChildNode(holder)
+        return scene
     }
 
     let paint = SCNMaterial()
     paint.diffuse.contents = config.paint
-    paint.metalness = 0.55
-    paint.roughness = 0.28
+    paint.specular.contents = UIColor(hex: "ffffff")
+    paint.shininess = 0.6
     let glass = SCNMaterial()
     glass.diffuse.contents = UIColor(hex: "1a2633")
-    glass.metalness = 0.3
-    glass.roughness = 0.08
+    glass.specular.contents = UIColor(hex: "aaccff")
+    glass.shininess = 0.9
     glass.transparency = 0.92
     let trim = SCNMaterial()
     trim.diffuse.contents = UIColor(hex: "22262c")
-    trim.roughness = 0.55
+    trim.shininess = 0.2
     let chrome = SCNMaterial()
     chrome.diffuse.contents = UIColor(hex: "d8dde3")
-    chrome.metalness = 0.9
-    chrome.roughness = 0.15
+    chrome.specular.contents = UIColor(hex: "ffffff")
+    chrome.shininess = 1.0
     let tire = SCNMaterial()
     tire.diffuse.contents = UIColor(hex: "16181b")
-    tire.roughness = 0.85
+    tire.shininess = 0.05
     let lamp = SCNMaterial()
     lamp.diffuse.contents = UIColor(hex: "eaf6ff")
     lamp.emission.contents = UIColor(hex: "88bbff")
@@ -165,11 +161,11 @@ func buildCarScene(_ config: Car3DConfig) -> SCNScene {
     for x in [-W / 2 + 0.02, W / 2 - 0.02] {
         for z in [-L * 0.31, L * 0.31] {
             let w = SCNNode(geometry: wheelGeo)
-            w.rotation = SCNVector3(0, 0, Double.pi / 2)
+            w.eulerAngles = SCNVector3(0, 0, Double.pi / 2)
             w.position = SCNVector3(x, 0.36, z)
             car.addChildNode(w)
             let r = SCNNode(geometry: rimGeo)
-            r.rotation = SCNVector3(0, 0, Double.pi / 2)
+            r.eulerAngles = SCNVector3(0, 0, Double.pi / 2)
             r.position = SCNVector3(x, 0.36, z)
             car.addChildNode(r)
         }
