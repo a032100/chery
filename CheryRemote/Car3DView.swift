@@ -75,19 +75,19 @@ func buildCarScene(_ config: Car3DConfig) -> SCNScene {
     // 自定义模型优先（.usdz/.scn/.obj 由 SceneKit 加载，加载失败自动回退内置车模）
     if !config.modelFile.isEmpty, let url = Car3DStorage.url(for: config.modelFile),
        let custom = try? SCNScene(url: url) {
-            let holder = SCNNode()
-            for child in custom.rootNode.childNodes { holder.addChildNode(child.clone()) }
-            let (bmin, bmax) = holder.boundingBox
-            let dx = bmax.x - bmin.x
-            let dy = bmax.y - bmin.y
-            let dz = bmax.z - bmin.z
-            let m = Swift.max(Swift.max(dx, dy), Swift.max(dz, 0.001))
-            let s = CGFloat(4.6 / m)
-            holder.scale = SCNVector3(s, s, s)
-            let cx = -(bmin.x + bmax.x) / 2 * s
-            let cy = -(bmin.y + bmax.y) / 2 * s + 0.55
-            let cz = -(bmin.z + bmax.z) / 2 * s
-            holder.position = SCNVector3(cx, cy, cz)
+        let holder = SCNNode()
+        for child in custom.rootNode.childNodes { holder.addChildNode(child.clone()) }
+        let (bmin, bmax) = holder.boundingBox
+        let dx = bmax.x - bmin.x
+        let dy = bmax.y - bmin.y
+        let dz = bmax.z - bmin.z
+        let m = Float(Swift.max(Swift.max(Double(dx), Double(dy)), Swift.max(Double(dz), 0.001)))
+        let s = Float(4.6) / m
+        holder.scale = SCNVector3(s, s, s)
+        let cx = -(bmin.x + bmax.x) * 0.5 * s
+        let cy = -(bmin.y + bmax.y) * 0.5 * s + Float(0.55)
+        let cz = -(bmin.z + bmax.z) * 0.5 * s
+        holder.position = SCNVector3(cx, cy, cz)
         scene.rootNode.addChildNode(holder)
         return scene
     }
@@ -161,11 +161,11 @@ func buildCarScene(_ config: Car3DConfig) -> SCNScene {
     for x in [-W / 2 + 0.02, W / 2 - 0.02] {
         for z in [-L * 0.31, L * 0.31] {
             let w = SCNNode(geometry: wheelGeo)
-            w.eulerAngles = SCNVector3(0, 0, Double.pi / 2)
+            w.eulerAngles = SCNVector3(0, 0, Float.pi / 2)
             w.position = SCNVector3(x, 0.36, z)
             car.addChildNode(w)
             let r = SCNNode(geometry: rimGeo)
-            r.eulerAngles = SCNVector3(0, 0, Double.pi / 2)
+            r.eulerAngles = SCNVector3(0, 0, Float.pi / 2)
             r.position = SCNVector3(x, 0.36, z)
             car.addChildNode(r)
         }
