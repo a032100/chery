@@ -364,6 +364,13 @@ struct MineView: View {
                     ActionSheet(title: Text("切换车辆"), buttons: vehicleSwitchButtons)
                 }
 
+                HStack {
+                    Text("版本")
+                    Spacer()
+                    Text("11.0 (11) · Apple 规范版")
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 4)
+
                 Text("本应用调用开源 chery-cloud-sdk，为非官方协议，功能未经实车验证。请仅在你自己的车辆上使用，注意账号安全。")
                     .font(.system(size: 10)).foregroundStyle(.secondary).padding(.horizontal, 4)
 
