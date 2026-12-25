@@ -168,6 +168,104 @@ func deepTyreBar(_ state: JSON, hints: [String]) -> Double? {
     return walk(state)
 }
 
+// MARK: - 实时状态解析（多候选键 + 深度扫描，读不到返回 nil，界面显示「—」，绝不编造）
+
+/// 递归遍历 JSON，按条件找第一个匹配字段
+func findJSONValue(_ j: JSON, match: (String, JSON) -> Bool) -> JSON? {
+    switch j {
+    case .object(let o):
+        for (k, v) in o where match(k, v) { return v }
+        for (_, v) in o { if let f = findJSONValue(v, match: match) { return f } }
+    case .array(let a):
+        for v in a { if let f = findJSONValue(v, match: match) { return f } }
+    default: break
+    }
+    return nil
+}
+
+/// 数值型状态：0/1 或枚举文本 → 中文状态
+private func stateText(_ v: JSON) -> String? {
+    switch v {
+    case .string(let s):
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    case .number(let n):
+        return "\(Int(n.rounded()))"
+    case .bool(let b): return b ? "是" : "否"
+    default: return nil
+    }
+}
+
+/// 车门与锁状态
+func doorLockState(_ state: JSON) -> String? {
+    let keys = ["doorLockState", "lockState", "centralLockState", "doorState", "lockStatus", "centralLock"]
+    for k in keys {
+        if let t = stateText(state[k]) { return t }
+    }
+    if let v = findJSONValue(state, match: { k, _ in
+        let l = k.lowercased()
+        return (l.contains("doorlock") || l.contains("lockstate") || l.contains("centrallock")) && !l.contains("time")
+    }), let t = stateText(v) { return t }
+    return nil
+}
+
+/// 发动机状态
+func engineState(_ state: JSON) -> String? {
+    let keys = ["engineState", "engineStatus", "engineOn", "engineStartState", "vehiclePowerState", "powerState"]
+    for k in keys {
+        if let t = stateText(state[k]) { return t }
+    }
+    if let v = findJSONValue(state, match: { k, _ in
+        let l = k.lowercased()
+        return (l.contains("enginestate") || l.contains("enginestatus") || l == "engineon") && !l.contains("time")
+    }), let t = stateText(v) { return t }
+    return nil
+}
+
+/// 车窗状态
+func windowState(_ state: JSON) -> String? {
+    let keys = ["windowState", "windowStatus", "windowOpenState", "fourWindowState", "carWindowState"]
+    for k in keys {
+        if let t = stateText(state[k]) { return t }
+    }
+    if let v = findJSONValue(state, match: { k, _ in
+        let l = k.lowercased()
+        return (l.contains("windowstate") || l.contains("windowstatus")) && !l.contains("time")
+    }), let t = stateText(v) { return t }
+    return nil
+}
+
+/// 车内温度
+func cabinTemp(_ state: JSON) -> Double? {
+    let keys = ["interiorTemp", "cabinTemp", "inCarTemp", "insideTemp", "carInnerTemp", "interiorTemperature", "roomTemp", "airInnerTemp"]
+    for k in keys {
+        if let n = jsonNum(state[k]), n > -50, n < 100 { return n }
+    }
+    if let v = findJSONValue(state, match: { k, _ in
+        let l = k.lowercased()
+        return (l.contains("interior") || l.contains("cabin") || l.contains("incar") || l.contains("inside") || l.contains("inner")) && l.contains("temp")
+    }), let n = jsonNum(v), n > -50, n < 100 { return n }
+    return nil
+}
+
+/// 车辆经纬度（来自车况定位字段）
+func vehicleLatLon(_ state: JSON) -> (Double, Double)? {
+    let latKeys = ["latitude", "lat", "gpsLatitude", "vehLatitude", "locationLat"]
+    let lonKeys = ["longitude", "lon", "lng", "gpsLongitude", "vehLongitude", "locationLon"]
+    var lat: Double? = nil, lon: Double? = nil
+    for k in latKeys { if let n = jsonNum(state[k]), (-90...90).contains(n) { lat = n; break } }
+    for k in lonKeys { if let n = jsonNum(state[k]), (-180...180).contains(n) { lon = n; break } }
+    if lat == nil || lon == nil {
+        if let v = findJSONValue(state, match: { k, _ in k.lowercased().contains("lat") && !k.lowercased().contains("late") }),
+           let n = jsonNum(v), (-90...90).contains(n) { lat = n }
+        if let v = findJSONValue(state, match: { k, _ in
+            let l = k.lowercased(); return l.contains("lon") || l.contains("lng")
+        }), let n = jsonNum(v), (-180...180).contains(n) { lon = n }
+    }
+    if let la = lat, let lo = lon { return (la, lo) }
+    return nil
+}
+
 // 把 SDK 的 JSON 转成可读字符串
 func pretty(_ value: JSON) -> String {
     func toAny(_ j: JSON) -> Any {

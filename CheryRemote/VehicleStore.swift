@@ -704,6 +704,31 @@ final class VehicleStore: ObservableObject {
     var realOdometer: Double? { guard let s = stateJSON else { return nil }; return odometerKm(s) }
     var hasState: Bool { stateJSON != nil }
 
+    // MARK: 实时状态（读不到返回 nil，界面显示「—」，绝不编造）
+    var realDoorLock: String? { stateJSON.flatMap { doorLockState($0) }.flatMap { Self.humanize($0, kind: .door) } }
+    var realEngine: String? { stateJSON.flatMap { engineState($0) }.flatMap { Self.humanize($0, kind: .engine) } }
+    var realWindow: String? { stateJSON.flatMap { windowState($0) }.flatMap { Self.humanize($0, kind: .window) } }
+    var realCabinTemp: Double? { stateJSON.flatMap { cabinTemp($0) } }
+    var realLatLon: (Double, Double)? { stateJSON.flatMap { vehicleLatLon($0) } }
+
+    private enum StateKind { case door, engine, window }
+    private static func humanize(_ raw: String, kind: StateKind) -> String {
+        let s = raw.lowercased()
+        switch kind {
+        case .door:
+            if s.contains("unlock") || s == "0" || s == "false" || s.contains("open") { return "已解锁" }
+            if s.contains("lock") || s == "1" || s == "true" || s.contains("close") { return "已上锁" }
+        case .engine:
+            if s.contains("stop") || s == "0" || s == "false" || s.contains("off") || s.contains("flameout") { return "熄火" }
+            if s.contains("start") || s == "1" || s == "true" || s.contains("run") || s.contains("on") { return "运转中" }
+        case .window:
+            if s.contains("close") || s == "0" || s == "false" { return "已关闭" }
+            if s.contains("open") || s == "1" || s == "true" || s.contains("vent") { return "已打开" }
+        }
+        // 已经是中文或无法归类，原样展示
+        return raw
+    }
+
     // MARK: 下发控制
     func perform(_ cmd: VehicleCommand) async {
         guard !selectedVIN.isEmpty else { status = "请先选择车辆"; return }

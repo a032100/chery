@@ -1,5 +1,10 @@
 import SwiftUI
 
+// MARK: - 主标签
+enum MainTab: Int, CaseIterable {
+    case car = 0, scene = 1, mine = 2
+}
+
 struct ContentView: View {
     @StateObject private var store = VehicleStore()
     @AppStorage("themePreference") private var theme: ThemePreference = .system
@@ -23,7 +28,7 @@ struct ContentView: View {
             SliderSheetView().environmentObject(store)
         }
         .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 withAnimation { showSplash = false }
             }
         }
@@ -38,24 +43,44 @@ struct ContentView: View {
     }
 }
 
-// MARK: - 主框架（自定义悬浮 TabBar）
+// MARK: - 系统原生 TabView（爱车 / 场景 / 我的）
 struct MainShell: View {
     @EnvironmentObject var store: VehicleStore
     @State private var tab: MainTab = .car
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Group {
-                switch tab {
-                case .car: CarHomeView()
-                case .scene: ScenePageView()
-                case .mine: MineView()
-                }
+        TabView(selection: $tab) {
+            NavigationView {
+                CarHomeView()
+                    .navigationTitle("爱车")
             }
-            .environmentObject(store)
-            BottomTabBar(selection: $tab)
-                .padding(.bottom, 18)
+            .navigationViewStyle(.stack)
+            .tabItem {
+                Label("爱车", systemImage: "house.fill")
+            }
+            .tag(MainTab.car)
+
+            NavigationView {
+                ScenePageView()
+                    .navigationTitle("场景")
+            }
+            .navigationViewStyle(.stack)
+            .tabItem {
+                Label("场景", systemImage: "square.grid.2x2.fill")
+            }
+            .tag(MainTab.scene)
+
+            NavigationView {
+                MineView()
+                    .navigationTitle("我的")
+            }
+            .navigationViewStyle(.stack)
+            .tabItem {
+                Label("我的", systemImage: "person.crop.circle.fill")
+            }
+            .tag(MainTab.mine)
         }
+        .environmentObject(store)
     }
 }
 

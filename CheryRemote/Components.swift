@@ -1,406 +1,316 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 车模卡片（瑞虎 9）
-struct HeroCarCard: View {
+// MARK: - 2×2 核心实时状态（车门与锁 / 发动机 / 车窗 / 车内温度）
+struct CoreStatusGrid: View {
     @EnvironmentObject var store: VehicleStore
-    @Environment(\.colorScheme) private var scheme
-    let height: CGFloat
-    init(height: CGFloat = 172) { self.height = height }
-
-    // 胎压警示阈值（0=不提醒），全 App 共享
-    @AppStorage("tyreWarnBar") private var tyreWarnBar: Double = 0
-    @State private var showTyreSetting = false
-    @State private var showFullscreen = false
-    @State private var showCustomize = false
-
-    private var carImage: UIImage? { UIImage(named: "tiger9_hero") }
-
-    private var weatherLabel: String {
-        let t = store.weatherTemp.map { String($0) + "° " } ?? ""
-        return t + store.weatherDesc
-    }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if let img = carImage {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(height: height)
-                    .clipped()
-            } else {
-                LinearGradient(colors: [Color(hex: "123456"), Color(hex: "0a1b33")], startPoint: .top, endPoint: .bottom)
-                    .frame(height: height)
-            }
-            // 顶部暗化遮罩
-            LinearGradient(colors: [Color.black.opacity(0.26), Color.clear, Color.clear, Color.black.opacity(0.04)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: height)
-                .allowsHitTesting(false)
-
-            VStack {
-                HStack {
-                    // 左上：胎压警示值设置
-                    Button { showTyreSetting = true } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                            Text(tyreWarnBar > 0 ? "胎压警示 \(String(format: "%.1f", tyreWarnBar))bar · 点击改"
-                                                 : "未设置胎压警示值 · 点击设置")
-                        }
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(Color(hex: "c47a10"))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().fill(Color.white.opacity(0.88)))
-                    }.buttonStyle(.plain)
-                    Spacer()
-                    // 右上：全屏看车模
-                    Button { showFullscreen = true } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            Text("全屏")
-                        }
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(Color(hex: "334455"))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.88)))
-                    }.buttonStyle(.plain)
-                }
-                Spacer()
-                HStack {
-                    // 左下：实时天气 + 温度
-                    HStack(spacing: 5) {
-                        Image(systemName: VehicleStore.weatherIcon(store.weatherCode))
-                        Text(weatherLabel)
-                        Text("· \(store.weatherCity)")
-                            .foregroundColor(.white.opacity(0.85))
-                    }
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-                    Spacer()
-                    // 右下：卡片设置（天气城市）
-                    Button { showCustomize = true } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(Color(hex: "445566"))
-                            .frame(width: 28, height: 28)
-                            .background(Circle().fill(Color.white.opacity(0.85)))
-                    }.buttonStyle(.plain)
-                }
-            }
-            .padding(11)
-        }
-        .frame(height: height)
-        .cornerRadius(18)
-        .shadow(color: Color.black.opacity(0.15), radius: 10, x: 0, y: 6)
-        .actionSheet(isPresented: $showTyreSetting) {
-            ActionSheet(
-                title: Text("胎压警示值"),
-                message: Text("四轮胎压低于该值时，状态页会标橙提醒。\n当前：\(tyreWarnBar > 0 ? String(format: "%.1f", tyreWarnBar) + " bar" : "未设置")"),
-                buttons: [
-                    .default(Text("关闭提醒"), action: { tyreWarnBar = 0 }),
-                    .default(Text("2.2 bar"), action: { tyreWarnBar = 2.2 }),
-                    .default(Text("2.3 bar"), action: { tyreWarnBar = 2.3 }),
-                    .default(Text("2.4 bar"), action: { tyreWarnBar = 2.4 }),
-                    .default(Text("2.5 bar"), action: { tyreWarnBar = 2.5 }),
-                    .cancel(Text("取消"))
-                ]
-            )
-        }
-        .fullScreenCover(isPresented: $showFullscreen) {
-            FullscreenCarView()
-        }
-        .sheet(isPresented: $showCustomize) {
-            WeatherCitySheet()
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+            tile(icon: "lock.fill", tone: .blue, title: "车门与锁",
+                 value: store.realDoorLock.map { "已上锁" == $0 ? "已上锁" : $0 } ?? "—",
+                 green: store.realDoorLock == "已上锁", orange: store.realDoorLock == "已解锁")
+            tile(icon: "flame.fill", tone: .orange, title: "发动机",
+                 value: store.realEngine ?? "—",
+                 green: false, orange: store.realEngine == "运转中")
+            tile(icon: "rectangle.on.rectangle", tone: .teal, title: "车窗",
+                 value: store.realWindow ?? "—",
+                 green: store.realWindow == "已关闭", orange: store.realWindow == "已打开")
+            tile(icon: "thermometer", tone: .red, title: "车内温度",
+                 value: store.realCabinTemp.map { "\(Int($0.rounded()))°C" } ?? "—°C",
+                 green: false, orange: false)
         }
     }
-}
 
-// MARK: - 全屏车模
-struct FullscreenCarView: View {
-    @Environment(\.presentationMode) private var presentation
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let img = UIImage(named: "tiger9_hero") {
-                Image(uiImage: img).resizable().scaledToFit().padding()
-            }
-            VStack {
-                HStack {
-                    Spacer()
-                    Button { presentation.wrappedValue.dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 28)).foregroundColor(.white.opacity(0.9))
-                    }.padding(20)
-                }
-                Spacer()
-                Text("瑞虎 9 · 点击右上角关闭").font(.system(size: 11)).foregroundColor(.white.opacity(0.6)).padding(.bottom, 30)
-            }
-        }
-    }
-}
-
-// MARK: - 天气城市设置
-struct WeatherCitySheet: View {
-    @EnvironmentObject var store: VehicleStore
-    @Environment(\.presentationMode) private var presentation
-    private let cities: [(String, Double, Double)] = [
-        ("太原", 37.87, 112.55), ("北京", 39.90, 116.40), ("上海", 31.23, 121.47),
-        ("广州", 23.13, 113.26), ("深圳", 22.54, 114.06), ("成都", 30.57, 104.07),
-        ("郑州", 34.75, 113.63), ("西安", 34.34, 108.94), ("武汉", 30.59, 114.30),
-        ("杭州", 30.27, 120.15)
-    ]
-    @State private var customLat = ""
-    @State private var customLon = ""
-
-    var body: some View {
-        NavigationView {
-            List {
-                Section(header: Text("选择城市（天气随位置更新）")) {
-                    ForEach(cities, id: \.0) { city in
-                        Button {
-                            store.setWeatherCity(city.0, lat: city.1, lon: city.2)
-                            presentation.wrappedValue.dismiss()
-                        } label: {
-                            HStack {
-                                Image(systemName: "location.fill").foregroundColor(.blue)
-                                Text(city.0).foregroundColor(.primary)
-                                Spacer()
-                                if store.weatherCity == city.0 {
-                                    Image(systemName: "checkmark").foregroundColor(.green)
-                                }
-                            }
-                        }
-                    }
-                }
-                Section(header: Text("自定义经纬度")) {
-                    TextField("纬度，如 37.87", text: $customLat).keyboardType(.decimalPad)
-                    TextField("经度，如 112.55", text: $customLon).keyboardType(.decimalPad)
-                    Button {
-                        if let la = Double(customLat), let lo = Double(customLon) {
-                            store.setWeatherCity("自定义", lat: la, lon: lo)
-                            presentation.wrappedValue.dismiss()
-                        }
-                    } label: {
-                        HStack { Spacer(); Text("应用并显示实时天气"); Spacer() }
-                    }
-                }
-                Section(header: Text("当前")) {
-                    HStack {
-                        Text("\(store.weatherCity) · \(store.weatherLat, specifier: "%.2f"), \(store.weatherLon, specifier: "%.2f")")
-                            .font(.system(size: 11)).foregroundColor(.secondary)
-                        Spacer()
-                        if !store.weatherUpdated.isEmpty {
-                            Text("更新 \(store.weatherUpdated)").font(.system(size: 10)).foregroundColor(.secondary)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("天气城市")
-            .navigationBarItems(trailing: Button("完成") { presentation.wrappedValue.dismiss() })
-        }
-        .navigationViewStyle(.stack)
-    }
-}
-
-// MARK: - 数据条（油量 / 续航 / 里程 / 状态）
-struct DataBar: View {
-    @EnvironmentObject var store: VehicleStore
-    @Environment(\.colorScheme) private var scheme
-    private var p: Palette { Palette(scheme: scheme) }
-
-    private func fmt(_ v: Double?, digits: Int = 0) -> String {
-        guard let v = v else { return "—" }
-        return digits == 0 ? "\(Int(v.rounded()))" : String(format: "%.\(digits)f", v)
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            cell(num: fmt(store.realFuel), unit: store.realFuel == nil ? "" : "%", label: "油量/电量 %")
-            sep
-            cell(num: fmt(store.realRange), unit: "", label: "续航 km")
-            sep
-            cell(num: fmt(store.realOdometer), unit: "", label: "里程 km")
-            sep
-            VStack(spacing: 4) {
-                HStack(spacing: 4) {
-                    Circle().fill(store.hasState ? Color.green : Color.orange).frame(width: 6, height: 6)
-                    Text(store.hasState ? "已读取" : "未读取")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(store.hasState ? p.green : .orange)
-                }
-                Text("车况数据").font(.system(size: 10)).foregroundColor(p.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .padding(.vertical, 13)
-        .background(p.card)
-        .cornerRadius(15)
-        .shadow(color: p.cardShadow, radius: 8, x: 0, y: 3)
-    }
-
-    private func cell(num: String, unit: String, label: String) -> some View {
-        VStack(spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(num).font(.system(size: 20, weight: .heavy))
-                if !unit.isEmpty { Text(unit).font(.system(size: 10, weight: .semibold)) }
-            }
-            Text(label).font(.system(size: 10)).foregroundColor(p.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var sep: some View {
-        Rectangle().fill(p.divider).frame(width: 1, height: 30)
-    }
-}
-
-// MARK: - 低温提醒条（实时天气）
-struct TipBar: View {
-    @EnvironmentObject var store: VehicleStore
-    @Environment(\.colorScheme) private var scheme
-    private var p: Palette { Palette(scheme: scheme) }
-    var compact: Bool = false
-
-    private var isCold: Bool { (store.weatherTemp ?? 20) <= 10 }
-
-    private var headline: String {
-        let t = store.weatherTemp.map { String($0) + "°C" } ?? "--°C"
-        if isCold {
-            return "\(t) · \(store.weatherDesc)　气温偏低，提前暖车"
-        }
-        return "\(t) · \(store.weatherDesc)　\(store.weatherCity)实时天气"
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: VehicleStore.weatherIcon(store.weatherCode))
+    private func tile(icon: String, tone: Tone, title: String, value: String, green: Bool, orange: Bool) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(isCold ? p.blue : p.warning)
-                .frame(width: 26, height: 26)
-                .background(p.tipIconBg)
-                .cornerRadius(8)
+                .foregroundColor(tone.color)
+                .frame(width: 30, height: 30)
+                .background(tone.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
-                Text(headline)
-                    .font(.system(size: 11, weight: .bold))
-                    .lineLimit(1)
-                Text("一键执行：远程启动 → 开启空调 → 前挡除霜")
-                    .font(.system(size: 9))
-                    .foregroundColor(p.textSecondary)
-                    .lineLimit(1)
+                Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    if green || orange {
+                        Circle().fill(green ? Color.green : Color.orange).frame(width: 6, height: 6)
+                    }
+                    Text(value).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
-            Button {
-                Task {
-                    await store.perform(.start)
-                    await store.perform(.airOn)
-                    await store.perform(.frontDefrost)
-                }
-            } label: {
-                Text("提前暖车")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(LinearGradient(colors: [Color(hex: "4f8bff"), Color(hex: "3f7bf0")], startPoint: .leading, endPoint: .trailing))
-                    .cornerRadius(14)
-            }.buttonStyle(.plain)
         }
-        .padding(9)
-        .background(p.tipBg)
-        .cornerRadius(13)
+        .padding(.horizontal, 11).padding(.vertical, 10)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    enum Tone {
+        case blue, orange, teal, red
+        var color: Color {
+            switch self {
+            case .blue: return .blue
+            case .orange: return .orange
+            case .teal: return .teal
+            case .red: return .red
+            }
+        }
     }
 }
 
-// MARK: - 功能格
-struct FunctionCell: View {
-    @Environment(\.colorScheme) private var scheme
-    private var p: Palette { Palette(scheme: scheme) }
-    let icon: String
-    let tone: String
-    let name: String
-    let sub: String
-    let on: Bool
-    let action: () -> Void
+// MARK: - 4×2 常用远程控制（DTSP 真实可用）
+struct QuickControlGrid: View {
+    @EnvironmentObject var store: VehicleStore
+    @State private var toast = ""
+    @State private var showToast = false
+
+    private struct Item: Identifiable {
+        var id: String { cmd.rawValue }
+        let cmd: VehicleCommand
+        let title: String
+        let icon: String
+        let tone: CoreStatusGrid.Tone
+    }
+
+    private let items: [Item] = [
+        Item(cmd: .lock,        title: "锁车",   icon: "lock.fill",              tone: .blue),
+        Item(cmd: .unlock,      title: "解锁",   icon: "lock.open.fill",         tone: .blue),
+        Item(cmd: .windowClose, title: "关窗",   icon: "rectangle.on.rectangle", tone: .teal),
+        Item(cmd: .windowOpen,  title: "开窗",   icon: "wind",                   tone: .teal),
+        Item(cmd: .tailgate,    title: "后备箱", icon: "arrow.up.circle.fill",   tone: .blue),
+        Item(cmd: .airOn,       title: "空调",   icon: "snowflake",              tone: .teal),
+        Item(cmd: .findCar,     title: "寻车",   icon: "speaker.wave.2.fill",    tone: .orange),
+        Item(cmd: .start,       title: "发动机", icon: "power.circle.fill",      tone: .orange),
+    ]
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                ZStack {
-                    let t = p.tone(tone)
-                    Image(systemName: icon)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundColor(t.1)
-                        .frame(width: 38, height: 38)
-                        .background(t.0)
-                        .cornerRadius(12)
-                    if on {
-                        VStack {
-                            HStack {
-                                Spacer()
-                                Circle().fill(Color.green).frame(width: 6, height: 6)
-                                    .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1.5))
-                            }
-                            Spacer()
-                        }
-                        .frame(width: 38, height: 38)
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+            ForEach(items) { item in
+                Button {
+                    Task {
+                        await store.perform(item.cmd)
+                        toast = store.lastResult
+                        showToast = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { showToast = false }
+                    }
+                } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(item.tone.color)
+                            .frame(width: 30, height: 30)
+                            .background(item.tone.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+                        Text(item.title).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.primary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color(.secondarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .disabled(store.isBusy)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if showToast {
+                Text(toast)
+                    .font(.system(size: 11))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Color.black.opacity(0.8), in: Capsule())
+                    .padding(.bottom, -52)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+// MARK: - 实时位置卡（高德导航）
+struct LocationCard: View {
+    @EnvironmentObject var store: VehicleStore
+    @State private var showRaw = false
+
+    private var coord: (Double, Double)? { store.realLatLon }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                mapPlaceholder
+                    .frame(height: 82)
+                HStack {
+                    Text(coord == nil ? "📍 停车位置 · 待定位" : "📍 停车位置 · 已定位")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.regularMaterial, in: Capsule())
+                    Spacer()
+                    Button {
+                        Task { await store.refreshLocation(); showRaw = true }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 24, height: 24)
+                            .background(.regularMaterial, in: Circle())
+                    }.buttonStyle(.plain)
+                }
+                .padding(8)
+                if coord != nil {
+                    Text("瑞虎 9 在此")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Color.blue, in: Capsule())
+                        .padding(.top, 42)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .allowsHitTesting(false)
+                }
+            }
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(coord == nil ? "暂无车辆坐标" : "\(store.weatherCity) · 车辆位置")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    if let c = coord {
+                        Text(String(format: "%.4f, %.4f · 车况读取", c.0, c.1))
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                    } else {
+                        Text("点右上角刷新下发定位")
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
                     }
                 }
-                Text(name).font(.system(size: 11, weight: .bold)).foregroundColor(p.text)
-                Text(sub).font(.system(size: 8)).foregroundColor(p.textSecondary)
-                    .frame(height: 10)
+                Spacer()
+                if let c = coord {
+                    Button {
+                        openNav(lat: c.0, lon: c.1)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "navigation.fill").font(.system(size: 10))
+                            Text("导航")
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color.blue, in: Capsule())
+                    }.buttonStyle(.plain)
+                } else {
+                    Button {
+                        Task { await store.refreshLocation(); showRaw = true }
+                    } label: {
+                        Text("刷新定位").font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.blue).padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Color.blue.opacity(0.12), in: Capsule())
+                    }.buttonStyle(.plain)
+                }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
-            .background(p.card)
-            .cornerRadius(14)
-            .shadow(color: p.cardShadow, radius: 6, x: 0, y: 3)
+            .padding(.horizontal, 11).padding(.vertical, 8)
         }
-        .buttonStyle(.plain)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .sheet(isPresented: $showRaw) {
+            NavigationView {
+                ScrollView {
+                    Text(store.locationText.isEmpty ? "暂无数据" : store.locationText)
+                        .font(.system(size: 11, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                .navigationTitle("车辆定位")
+                .navigationBarItems(trailing: Button("完成") { showRaw = false })
+            }.navigationViewStyle(.stack)
+        }
+    }
+
+    private var mapPlaceholder: some View {
+        ZStack {
+            Rectangle().fill(Color(.systemGray5))
+            Path { p in
+                let w: CGFloat = 320, h: CGFloat = 82
+                p.move(to: CGPoint(x: -10, y: 26)); p.addLine(to: CGPoint(x: w + 10, y: 34))
+                p.move(to: CGPoint(x: -10, y: 74)); p.addLine(to: CGPoint(x: w + 10, y: 66))
+                p.move(to: CGPoint(x: 60, y: -10)); p.addLine(to: CGPoint(x: 72, y: h + 10))
+                p.move(to: CGPoint(x: 210, y: -10)); p.addLine(to: CGPoint(x: 198, y: h + 10))
+            }
+            .stroke(Color.white.opacity(0.9), lineWidth: 7)
+            Path { p in
+                let w: CGFloat = 320, h: CGFloat = 82
+                p.move(to: CGPoint(x: -10, y: 26)); p.addLine(to: CGPoint(x: w + 10, y: 34))
+                p.move(to: CGPoint(x: -10, y: 74)); p.addLine(to: CGPoint(x: w + 10, y: 66))
+                p.move(to: CGPoint(x: 60, y: -10)); p.addLine(to: CGPoint(x: 72, y: h + 10))
+                p.move(to: CGPoint(x: 210, y: -10)); p.addLine(to: CGPoint(x: 198, y: h + 10))
+            }
+            .stroke(Color(.systemGray4), lineWidth: 2)
+        }
+    }
+
+    private func openNav(lat: Double, lon: Double) {
+        let s = "https://uri.amap.com/marker?position=\(lon),\(lat)&name=Chery&coordinate=gaode&callnative=1"
+        guard let u = URL(string: s) else { return }
+        UIApplication.shared.open(u)
     }
 }
 
-// MARK: - 底部悬浮标签栏
-enum MainTab: Int, CaseIterable {
-    case car = 0, scene = 1, mine = 2
-}
-
-struct BottomTabBar: View {
-    @Environment(\.colorScheme) private var scheme
-    private var p: Palette { Palette(scheme: scheme) }
-    @Binding var selection: MainTab
+// MARK: - 车况分组行
+struct StatusRow: View {
+    let icon: String
+    let tone: Color
+    let title: String
+    var value: String = "—"
 
     var body: some View {
-        HStack(spacing: 0) {
-            tabItem(icon: "car.fill", label: "整车", tab: .car)
-            tabItem(icon: "square.grid.2x2.fill", label: "场景", tab: .scene)
-            tabItem(icon: "person.crop.circle.fill", label: "我的", tab: .mine)
+        HStack(spacing: 11) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(tone)
+                .frame(width: 28, height: 28)
+                .background(tone.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
+            Text(title).font(.system(size: 14)).foregroundStyle(.primary)
+            Spacer()
+            Text(value).font(.system(size: 13, weight: .medium)).foregroundStyle(value == "—" ? .secondary : .primary)
         }
-        .padding(.horizontal, 6).padding(.vertical, 5)
-        .background(
-            Capsule()
-                .fill(scheme == .dark ? Color(hex: "1c283a").opacity(0.94) : Color.white.opacity(0.92))
-        )
-        .overlay(
-            Capsule().stroke(scheme == .dark ? Color.white.opacity(0.06) : Color.white, lineWidth: 0.5)
-        )
-        .shadow(color: Color.black.opacity(scheme == .dark ? 0.5 : 0.18), radius: 16, x: 0, y: 8)
-        .padding(.horizontal, 44)
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+}
+
+// MARK: - 常驻指令回执（含完整错误，可复制）
+struct ReceiptBanner: View {
+    @EnvironmentObject var store: VehicleStore
+    @State private var copied = false
+
+    private var isFail: Bool {
+        store.lastResult.contains("失败") || store.lastResult.contains("超时") || store.lastResult.contains("拒绝")
     }
 
-    private func tabItem(icon: String, label: String, tab: MainTab) -> some View {
-        Button { selection = tab } label: {
-            VStack(spacing: 2) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 38, height: 26)
-                    .background(selection == tab ? (scheme == .dark ? Color(hex: "26385a") : Color(hex: "e3edff")) : Color.clear)
-                    .cornerRadius(13)
-                Text(label).font(.system(size: 9, weight: .medium))
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: isFail ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundColor(isFail ? .orange : .green)
+                Text("最近指令回执").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Button {
+                    UIPasteboard.general.string = store.lastResult + "\n" + store.status
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        Text(copied ? "已复制" : "复制")
+                    }
+                    .font(.system(size: 10, weight: .semibold)).foregroundColor(.blue)
+                }.buttonStyle(.plain)
             }
-            .foregroundColor(selection == tab ? p.accent : p.textSecondary)
-            .frame(maxWidth: .infinity)
+            Text(store.lastResult)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(isFail ? .orange : .primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Text(store.status)
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
-        .buttonStyle(.plain)
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
